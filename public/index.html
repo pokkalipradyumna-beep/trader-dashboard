@@ -164,6 +164,9 @@
                   <label class="iv-wrap" title="Candle interval">
                     <select id="ivSelect" class="iv-select" aria-label="Candle interval"></select>
                   </label>
+                  <label class="iv-wrap" title="Chart layout preset — a clean indicator set, not a trading recommendation">
+                    <select id="layoutSelect" class="iv-select" aria-label="Chart layout"></select>
+                  </label>
                   <div class="ctype-toggle" id="ctypeToggle" title="Chart type">
                     <button class="ctype-btn active" data-ctype="candle" aria-label="Candlestick">▦</button>
                     <button class="ctype-btn" data-ctype="line" aria-label="Line">∿</button>
@@ -172,6 +175,7 @@
                     <button id="emaBtn" class="tf-chip emabtn" title="Indicators — EMAs, RSI, MACD…">ƒ Indicators</button>
                     <div id="emaPop" class="emapop hidden"></div>
                   </div>
+                  <button id="resetZoomBtn" class="tf-chip" title="Reset zoom / fit all" aria-label="Reset zoom">⤢</button>
                   <button id="fsBtn" class="tf-chip" title="Full-screen chart" aria-label="Full-screen chart">⛶</button>
                 </div>
               </div>
@@ -183,6 +187,10 @@
                 <div id="chart"></div>
               </div>
               <div id="chartMsg" class="chartmsg"></div>
+              <div class="chart-readings">
+                <button id="readingsToggle" class="readings-toggle" type="button" aria-expanded="false">▸ Indicator readings — what the indicators show</button>
+                <div id="chartReadings" class="readings-body hidden"></div>
+              </div>
             </div>
             <aside id="detailPanel" class="detailpanel"></aside>
           </div>

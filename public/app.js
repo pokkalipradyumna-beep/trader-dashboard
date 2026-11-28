@@ -190,13 +190,34 @@ const _clone = (o) => JSON.parse(JSON.stringify(o));
 
 // Built-in style profiles. EMA display periods differ per style, but the SIGNAL
 // is always the server-side weekly 9/21·21/50 — unaffected by what's displayed.
+// Chart LAYOUT PRESETS (built-in, reorganised). A preset is a clean, sensible
+// indicator combination — a default layout, never a trading recommendation. Users
+// can still tweak any indicator and save their own via the profile system.
+function _presetCfg(o) {
+  o = o || {};
+  const base = { ema: [{ on: false, period: 9 }, { on: false, period: 21 }, { on: false, period: 50 }],
+    rsi: { on: false, period: 14 }, macd: { on: false, fast: 12, slow: 26, signal: 9 },
+    bb: { on: false, period: 20, mult: 2 }, st: { on: false, period: 10, mult: 3 }, volume: { on: true },
+    sma: { on: false, period: 50 }, don: { on: false, period: 20 }, ichi: { on: false, conv: 9, base: 26, span: 52 },
+    kel: { on: false, period: 20, mult: 2 }, adx: { on: false, period: 14 }, atr: { on: false, period: 14 },
+    stoch: { on: false, period: 14, smooth: 3 }, cci: { on: false, period: 20 }, obv: { on: false },
+    vwap: { on: false }, avwap: { on: false, back: 60 }, vprofile: { on: false, period: 120, bins: 24 },
+    pivot: { on: false }, fib: { on: false, period: 120 }, sr: { on: false, period: 120, strength: 3 } };
+  if (o.ema) base.ema = o.ema.map((e, i) => ({ on: !!e.on, period: e.period }));
+  Object.keys(o).forEach((k) => { if (k !== "ema" && base[k]) Object.assign(base[k], o[k]); });
+  return base;
+}
+const EMAON = (a, b, c) => [{ on: true, period: a }, b ? { on: true, period: b } : { on: false, period: 21 }, c ? { on: true, period: c } : { on: false, period: 50 }];
 const IND_BUILTINS = {
-  intraday: { name: "Intraday", cfg: { ema: [{ on: true, period: 9 }, { on: true, period: 21 }, { on: false, period: 50 }], rsi: { on: true, period: 14 }, macd: { on: true, fast: 12, slow: 26, signal: 9 }, bb: { on: false, period: 20, mult: 2 }, st: { on: true, period: 10, mult: 3 }, volume: { on: true }, sma: { on: false, period: 50 }, don: { on: false, period: 20 }, ichi: { on: false, conv: 9, base: 26, span: 52 }, kel: { on: false, period: 20, mult: 2 }, adx: { on: false, period: 14 }, atr: { on: false, period: 14 }, stoch: { on: false, period: 14, smooth: 3 }, cci: { on: false, period: 20 }, obv: { on: false }, vwap: { on: false }, avwap: { on: false, back: 60 }, vprofile: { on: false, period: 120, bins: 24 }, pivot: { on: false }, fib: { on: false, period: 120 }, sr: { on: false, period: 120, strength: 3 } } },
-  short: { name: "Short-term", cfg: { ema: [{ on: true, period: 9 }, { on: true, period: 21 }, { on: true, period: 50 }], rsi: { on: true, period: 14 }, macd: { on: true, fast: 12, slow: 26, signal: 9 }, bb: { on: false, period: 20, mult: 2 }, st: { on: false, period: 10, mult: 3 }, volume: { on: true }, sma: { on: false, period: 50 }, don: { on: false, period: 20 }, ichi: { on: false, conv: 9, base: 26, span: 52 }, kel: { on: false, period: 20, mult: 2 }, adx: { on: false, period: 14 }, atr: { on: false, period: 14 }, stoch: { on: false, period: 14, smooth: 3 }, cci: { on: false, period: 20 }, obv: { on: false }, vwap: { on: false }, avwap: { on: false, back: 60 }, vprofile: { on: false, period: 120, bins: 24 }, pivot: { on: false }, fib: { on: false, period: 120 }, sr: { on: false, period: 120, strength: 3 } } },
-  swing: { name: "Swing trading", cfg: { ema: [{ on: true, period: 9 }, { on: true, period: 21 }, { on: true, period: 50 }], rsi: { on: true, period: 14 }, macd: { on: true, fast: 12, slow: 26, signal: 9 }, bb: { on: true, period: 20, mult: 2 }, st: { on: true, period: 10, mult: 3 }, volume: { on: true }, sma: { on: false, period: 50 }, don: { on: false, period: 20 }, ichi: { on: false, conv: 9, base: 26, span: 52 }, kel: { on: false, period: 20, mult: 2 }, adx: { on: false, period: 14 }, atr: { on: false, period: 14 }, stoch: { on: false, period: 14, smooth: 3 }, cci: { on: false, period: 20 }, obv: { on: false }, vwap: { on: false }, avwap: { on: false, back: 60 }, vprofile: { on: false, period: 120, bins: 24 }, pivot: { on: false }, fib: { on: false, period: 120 }, sr: { on: false, period: 120, strength: 3 } } },
-  long: { name: "Long-term", cfg: { ema: [{ on: true, period: 50 }, { on: true, period: 100 }, { on: true, period: 200 }], rsi: { on: false, period: 14 }, macd: { on: false, fast: 12, slow: 26, signal: 9 }, bb: { on: false, period: 20, mult: 2 }, st: { on: false, period: 10, mult: 3 }, volume: { on: true }, sma: { on: false, period: 50 }, don: { on: false, period: 20 }, ichi: { on: false, conv: 9, base: 26, span: 52 }, kel: { on: false, period: 20, mult: 2 }, adx: { on: false, period: 14 }, atr: { on: false, period: 14 }, stoch: { on: false, period: 14, smooth: 3 }, cci: { on: false, period: 20 }, obv: { on: false }, vwap: { on: false }, avwap: { on: false, back: 60 }, vprofile: { on: false, period: 120, bins: 24 }, pivot: { on: false }, fib: { on: false, period: 120 }, sr: { on: false, period: 120, strength: 3 } } },
+  clean:       { name: "Clean chart", cfg: _presetCfg({ volume: { on: true } }) },
+  trend:       { name: "Trend analysis", cfg: _presetCfg({ ema: EMAON(20, 50, 200), st: { on: true }, volume: { on: true } }) },
+  volatility:  { name: "Volatility analysis", cfg: _presetCfg({ bb: { on: true }, kel: { on: true }, atr: { on: true }, volume: { on: true } }) },
+  breakout:    { name: "Breakout analysis", cfg: _presetCfg({ don: { on: true, period: 20 }, rsi: { on: true }, volume: { on: true } }) },
+  intraday:    { name: "Intraday analysis", cfg: _presetCfg({ vwap: { on: true }, ema: EMAON(9, 20), rsi: { on: true }, volume: { on: true } }) },
+  swing:       { name: "Swing analysis", cfg: _presetCfg({ ema: EMAON(20, 50), bb: { on: true }, macd: { on: true }, rsi: { on: true }, adx: { on: true }, volume: { on: true } }) },
+  positional:  { name: "Positional analysis", cfg: _presetCfg({ ema: EMAON(50, 200), st: { on: true }, adx: { on: true }, volume: { on: true } }) },
 };
-const IND_BUILTIN_IDS = ["intraday", "short", "swing", "long"];
+const IND_BUILTIN_IDS = ["clean", "trend", "volatility", "breakout", "intraday", "swing", "positional"];
 
 function _cfgFromLive() {
   return { ema: emaConfig.map((e) => ({ on: !!e.on, period: e.period })),
@@ -206,7 +227,7 @@ function _cfgFromLive() {
     pivot: _clone(pivotCfg), fib: _clone(fibCfg), sr: _clone(srCfg) };
 }
 function _mergeCfg(cfg) {
-  const base = _clone(IND_BUILTINS.short.cfg);
+  const base = _clone(IND_BUILTINS.swing.cfg);
   if (!cfg) return base;
   const out = _clone(base);
   if (Array.isArray(cfg.ema)) out.ema = cfg.ema.slice(0, 3).map((e, i) => ({ on: !!(e && e.on), period: (e && e.period) || base.ema[i].period }));
@@ -237,12 +258,23 @@ let INDSTORE = (() => {
   // it active, so nothing they've configured changes after this update.
   try {
     const s = localStorage.getItem("indProfiles");
-    if (s) { const p = JSON.parse(s); if (p && p.profiles && p.active && p.order) return p; }
+    if (s) {
+      const p = JSON.parse(s);
+      if (p && p.profiles && p.active && p.order) {
+        // Refresh the built-in layout PRESETS (keep the user's custom profiles),
+        // so existing users get the new Clean/Trend/Volatility/… layouts too.
+        const customs = p.order.filter((id) => p.profiles[id] && !IND_BUILTINS[id] && !p.profiles[id].builtin);
+        IND_BUILTIN_IDS.forEach((id) => { p.profiles[id] = { name: IND_BUILTINS[id].name, builtin: true, cfg: _clone(IND_BUILTINS[id].cfg) }; });
+        p.order = IND_BUILTIN_IDS.concat(customs);
+        if (!p.profiles[p.active]) p.active = customs[0] || "swing";
+        return p;
+      }
+    }
   } catch (e) {}
   const profiles = {};
   IND_BUILTIN_IDS.forEach((id) => { profiles[id] = { name: IND_BUILTINS[id].name, builtin: true, cfg: _clone(IND_BUILTINS[id].cfg) }; });
   profiles.mysetup = { name: "My setup", builtin: false, cfg: _cfgFromLive() };
-  return { active: "mysetup", order: IND_BUILTIN_IDS.concat(["mysetup"]), profiles };
+  return { active: "swing", order: IND_BUILTIN_IDS.concat(["mysetup"]), profiles };
 })();
 function saveIndStore() { try { localStorage.setItem("indProfiles", JSON.stringify(INDSTORE)); } catch (e) {} }
 function _activeProfile() { return INDSTORE.profiles[INDSTORE.active] || INDSTORE.profiles[INDSTORE.order[0]]; }
@@ -1055,6 +1087,8 @@ function switchProfile(id) {
   if (!INDSTORE.profiles[id]) return;
   INDSTORE.active = id; saveIndStore();
   _liveFromCfg(_getActiveCfg()); _applyActiveToChart(); buildIndicatorPanel();
+  if (typeof fillLayoutSelect === "function") fillLayoutSelect();
+  setTimeout(fitChart, 50);
 }
 function newProfile() {
   const name = (prompt("Name this profile:", "My profile") || "").trim();
@@ -1067,7 +1101,7 @@ function newProfile() {
 }
 function resetProfile() {
   const id = INDSTORE.active;
-  const def = IND_BUILTINS[id] ? _clone(IND_BUILTINS[id].cfg) : _clone(IND_BUILTINS.short.cfg);
+  const def = IND_BUILTINS[id] ? _clone(IND_BUILTINS[id].cfg) : _clone(IND_BUILTINS.swing.cfg);
   INDSTORE.profiles[id].cfg = def; saveIndStore();
   _liveFromCfg(def); _applyActiveToChart(); buildIndicatorPanel();
   if (typeof showToast === "function") showToast("Profile reset to defaults", "ok");
@@ -1109,6 +1143,7 @@ async function loadStock(sym, tf) {
     lastStockData = d;
     renderChart(d);
     renderDetail(d);
+    loadChartReadings(sym);
   } catch (e) {
     showChartError(sym, e);
   } finally { $("chartLoading").classList.add("hidden"); }
@@ -1195,6 +1230,49 @@ function renderChart(d) {
   setLive();
 }
 
+// Indicator readings panel (#8 intelligent display) — reuses the multi-indicator
+// engine's already-computed indicator values/interpretations and shows whether
+// each supports or contradicts the swing recommendation. Labelled swing·daily so
+// it is never confused with the chart's current timeframe.
+let READINGS_SYM = null, READINGS_DATA = null;
+async function loadChartReadings(sym) {
+  READINGS_SYM = sym; READINGS_DATA = null;
+  const toggle = $("readingsToggle");
+  if (toggle && toggle.getAttribute("aria-expanded") === "true") renderChartReadings();
+}
+async function renderChartReadings() {
+  const box = $("chartReadings"); if (!box || !READINGS_SYM) return;
+  if (!READINGS_DATA) {
+    box.innerHTML = `<div class="scanhint"><span class="spinner"></span>Reading indicators…</div>`;
+    try { const j = await fetch("/api/system/multisignal/stock?symbol=" + encodeURIComponent(READINGS_SYM)).then((r) => r.json());
+      READINGS_DATA = (j.stock && j.stock.styles && j.stock.styles.swing) || {}; }
+    catch (e) { box.innerHTML = `<div class="note">Indicator readings unavailable (offline).</div>`; return; }
+  }
+  const sw = READINGS_DATA;
+  if (!sw || !sw.indicators || !sw.indicators.length) {
+    box.innerHTML = `<div class="note">No computed indicator readings for this stock yet (needs the multi-indicator batch).</div>`;
+    return;
+  }
+  const GROUP = { trend: "Trend", momentum: "Momentum", volatility: "Volatility", breakout: "Breakout", volume: "Volume" };
+  const supSet = new Set((sw.supporting || []).map((i) => i.name));
+  const conSet = new Set((sw.contradicting || []).map((i) => i.name));
+  let html = `<div class="readings-head">Swing · daily reading vs the multi-indicator call <span class="cmd-rec ${MI_REC[sw.recommendation] || "muted"}">${_esc(sw.recommendation || "—")}</span></div><div class="readings-grid">`;
+  ["trend", "momentum", "volatility", "breakout", "volume"].forEach((g) => {
+    const items = sw.indicators.filter((i) => i.group === g);
+    if (!items.length) return;
+    html += `<div class="readings-col"><div class="readings-gl">${GROUP[g]}</div>` + items.map((i) => {
+      const rel = supSet.has(i.name) ? "sup" : conSet.has(i.name) ? "con" : "neu";
+      const relTxt = rel === "sup" ? "supports" : rel === "con" ? "contradicts" : "neutral";
+      return `<div class="reading-row ${rel}"><span class="reading-n">${_esc(i.name)}</span>
+        <span class="reading-v">${i.value != null ? _esc(String(i.value)) : "—"}</span>
+        <span class="reading-i">${_esc(i.interpretation || "")}</span>
+        <span class="reading-rel ${rel}">${relTxt}</span></div>`;
+    }).join("") + `</div>`;
+  });
+  html += `</div><div class="readings-note">Values from the multi-indicator engine (swing, daily candles). "Supports/contradicts" is relative to that engine's swing recommendation — independent of the weekly 9/21/50 method.</div>`;
+  box.innerHTML = html;
+}
+
 /* ---------- Trade-page chart timeframe + interval controls ---------- */
 const TF_PRESETS = {
   "1D": { interval: "5m", range: "1d", intraday: true, ivs: ["1m", "5m", "15m", "30m"] },
@@ -1278,6 +1356,25 @@ document.querySelectorAll("#ctypeToggle .ctype-btn").forEach((b) =>
     document.querySelectorAll("#ctypeToggle .ctype-btn").forEach((x) => x.classList.toggle("active", x === b));
     if (currentCandles && currentCandles.length) drawCandles(currentCandles, { markers: currentIv === "1wk" ? (lastStockData || {}).markers || [] : [], intraday: ["1m", "5m", "15m", "30m", "60m"].includes(currentIv) });
   }));
+// Layout preset selector (reuses the profile system) — a prominent, quick way to
+// switch between clean indicator layouts without opening the Indicators panel.
+function fillLayoutSelect() {
+  const sel = $("layoutSelect"); if (!sel) return;
+  sel.innerHTML = INDSTORE.order.map((id) => { const p = INDSTORE.profiles[id]; if (!p) return "";
+    return `<option value="${id}"${id === INDSTORE.active ? " selected" : ""}>${p.builtin ? "" : "★ "}${_esc(p.name)}</option>`; }).join("");
+}
+if ($("layoutSelect")) {
+  fillLayoutSelect();
+  $("layoutSelect").addEventListener("change", (e) => { switchProfile(e.target.value); fillLayoutSelect(); if (typeof showToast === "function") showToast("Layout: " + (INDSTORE.profiles[e.target.value] || {}).name, "ok"); });
+}
+if ($("resetZoomBtn")) $("resetZoomBtn").addEventListener("click", () => { try { chart.timeScale().resetTimeScale(); } catch (e) {} fitChart(); });
+if ($("readingsToggle")) $("readingsToggle").addEventListener("click", (e) => {
+  const open = e.target.getAttribute("aria-expanded") === "true";
+  e.target.setAttribute("aria-expanded", String(!open));
+  e.target.textContent = (open ? "▸" : "▾") + " Indicator readings — what the indicators show";
+  $("chartReadings").classList.toggle("hidden", open);
+  if (!open) renderChartReadings();
+});
 if ($("fsBtn")) $("fsBtn").addEventListener("click", () => {
   const card = $("chartCard"); if (!card) return;
   card.classList.toggle("chart-fs");

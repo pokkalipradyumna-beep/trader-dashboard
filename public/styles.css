@@ -1261,3 +1261,24 @@ body.chart-fs-on .chartcard.chart-fs .trade-head{display:none}
 .mi-rel.muted{font-style:italic}
 .mi-rel .up{color:var(--buy)} .mi-rel .warn{color:var(--warn)}
 @media(max-width:640px){.mi-compare{grid-template-columns:1fr}.mi-ind{grid-template-columns:16px auto 1fr}}
+
+/* ===================== Chart: layout presets + indicator readings ===================== */
+#layoutSelect{max-width:150px}
+/* Indicator readings panel */
+.chart-readings{border-top:1px solid var(--line)}
+.readings-toggle{width:100%;text-align:left;background:transparent;border:0;color:var(--dim);font-family:inherit;font-size:12px;font-weight:600;padding:10px 16px;cursor:pointer}
+.readings-toggle:hover{color:var(--txt)}
+.readings-body{padding:0 16px 16px}
+.readings-head{font-size:12px;color:var(--dim);margin-bottom:10px;display:flex;align-items:center;gap:8px}
+.readings-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(230px,1fr));gap:14px}
+.readings-col{min-width:0}
+.readings-gl{font-size:10px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;color:var(--faint);margin-bottom:6px}
+.reading-row{display:grid;grid-template-columns:auto auto 1fr auto;gap:8px;align-items:baseline;font-size:11.5px;padding:3px 0;border-bottom:1px solid var(--line-soft)}
+.reading-n{font-weight:700;color:var(--txt);white-space:nowrap}
+.reading-v{color:var(--dim);font-variant-numeric:tabular-nums}
+.reading-i{color:var(--faint);min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.reading-rel{font-size:9.5px;font-weight:700;text-transform:uppercase;letter-spacing:.03em;white-space:nowrap}
+.reading-rel.sup{color:var(--buy)} .reading-rel.con{color:var(--sell)} .reading-rel.neu{color:var(--faint)}
+.reading-row.sup .reading-n{color:#5fd0a8} .reading-row.con .reading-n{color:#f08b8b}
+.readings-note{font-size:10.5px;color:var(--faint);margin-top:12px;line-height:1.5}
+@media(max-width:640px){.reading-i{display:none}.reading-row{grid-template-columns:auto auto 1fr}}
