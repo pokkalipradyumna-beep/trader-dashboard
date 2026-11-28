@@ -1214,3 +1214,50 @@ body.chart-fs-on .chartcard.chart-fs .trade-head{display:none}
 
 /* Market overview: a touch more compact */
 .marketcard{gap:24px;padding:16px 20px}
+
+/* ===================== Multi-Indicator engine UI ===================== */
+/* Homepage style tabs + opportunity cards */
+.mi-styletabs{display:flex;gap:2px;background:var(--surface2);border:1px solid var(--line);border-radius:10px;padding:3px;width:fit-content;margin:0 2px 12px}
+.mi-tab{background:transparent;border:0;color:var(--dim);padding:7px 16px;border-radius:7px;font-weight:700;font-size:12.5px;cursor:pointer;font-family:inherit}
+.mi-tab.active{background:var(--accent);color:#fff}
+.mi-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(260px,1fr));gap:12px;margin-bottom:8px}
+.mi-card{text-align:left;background:var(--surface);border:1px solid var(--line);border-radius:12px;padding:13px 15px;cursor:pointer;font-family:inherit;color:var(--txt);transition:border-color .12s,transform .12s}
+.mi-card:hover{border-color:rgba(var(--accent-rgb),.5);transform:translateY(-1px)}
+.mi-card-h{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:5px}
+.mi-name{font-weight:700;font-size:13.5px;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.mi-sub{font-size:11.5px;color:var(--dim);margin-bottom:7px}
+.mi-why{font-size:11.5px;color:var(--txt);line-height:1.45;margin-bottom:8px;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+.mi-tags{display:flex;flex-wrap:wrap;gap:5px}
+.mi-tag{font-size:10px;font-weight:600;padding:2px 7px;border-radius:999px;background:var(--surface2);border:1px solid var(--line)}
+.mi-tag.up{color:var(--buy)} .mi-tag.down{color:var(--sell)}
+.mi-empty{background:var(--surface);border:1px dashed var(--line);border-radius:12px;padding:18px;font-size:12.5px;color:var(--dim);line-height:1.6}
+
+/* Stock-page multi-indicator analysis */
+.d-sec-feature .d-num{background:rgba(var(--accent-rgb),.18);color:var(--accent)}
+.mi-intro{font-size:12.5px;color:var(--dim);line-height:1.5;margin-bottom:14px}
+.mi-compare{display:grid;grid-template-columns:repeat(3,1fr);gap:10px;margin-bottom:8px}
+.mi-cmp-cell{background:var(--surface2);border:1px solid var(--line);border-radius:10px;padding:11px 13px;text-align:center}
+.mi-cmp-l{font-size:10.5px;color:var(--faint);text-transform:uppercase;letter-spacing:.05em;font-weight:700;margin-bottom:5px}
+.mi-cmp-v{font-size:14px;font-weight:800}
+.mi-cmp-v.rec-buy{color:var(--buy)} .mi-cmp-v.rec-sell{color:var(--sell)} .mi-cmp-v.rec-hold{color:var(--hold)} .mi-cmp-v.rec-wait{color:var(--warn)}
+.mi-cmp-note{font-size:11px;color:var(--faint);line-height:1.5;margin:10px 0 16px;padding:9px 12px;background:var(--surface2);border-radius:9px}
+.mi-styles{display:grid;grid-template-columns:repeat(auto-fit,minmax(280px,1fr));gap:14px}
+.mi-style{background:var(--surface);border:1px solid var(--line);border-radius:12px;padding:14px 15px}
+.mi-style-h{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:8px}
+.mi-style-h b{font-size:14px}
+.mi-ev{font-size:10.5px;color:var(--faint);font-weight:600;margin-left:auto}
+.mi-reason{font-size:12px;color:var(--txt);line-height:1.45;margin-bottom:9px}
+.mi-conflict{font-size:11.5px;color:var(--warn);line-height:1.45;margin-bottom:5px}
+.mi-grp{margin:9px 0}
+.mi-ind{display:grid;grid-template-columns:18px auto 1fr;gap:7px;align-items:baseline;font-size:11.5px;padding:2px 0;line-height:1.4}
+.mi-ind-s{font-size:10px}
+.mi-ind.up .mi-ind-s{color:var(--buy)} .mi-ind.down .mi-ind-s{color:var(--sell)} .mi-ind.warn .mi-ind-s{color:var(--warn)}
+.mi-ind-n{font-weight:700;color:var(--txt);white-space:nowrap}
+.mi-ind-v{color:var(--dim);font-variant-numeric:tabular-nums;grid-column:2;text-align:right;min-width:40px}
+.mi-ind-i{color:var(--faint);grid-column:3}
+.mi-levels{font-size:11.5px;color:var(--dim);margin-top:9px;padding-top:9px;border-top:1px solid var(--line-soft);display:flex;flex-wrap:wrap;gap:12px}
+.mi-inval{flex-basis:100%;color:var(--faint)}
+.mi-rel{font-size:11px;color:var(--faint);margin-top:9px;line-height:1.5}
+.mi-rel.muted{font-style:italic}
+.mi-rel .up{color:var(--buy)} .mi-rel .warn{color:var(--warn)}
+@media(max-width:640px){.mi-compare{grid-template-columns:1fr}.mi-ind{grid-template-columns:16px auto 1fr}}

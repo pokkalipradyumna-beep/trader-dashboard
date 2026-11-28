@@ -226,6 +226,13 @@ class JsonFileStore(Store):
     def put_commodities(self, data):
         self._atomic_write(os.path.join(self.root, "commodities.json"), data)
 
+    # ---- Multi-indicator engine (separate) ----
+    def get_multisignal(self):
+        return self._read(os.path.join(self.root, "multisignal.json"))
+
+    def put_multisignal(self, data):
+        self._atomic_write(os.path.join(self.root, "multisignal.json"), data)
+
     # ---- shared jsonl reader ----
     def _read_jsonl(self, fname, symbol=None, limit=None):
         path = os.path.join(self.root, fname)

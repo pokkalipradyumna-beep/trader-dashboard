@@ -673,6 +673,22 @@ def _system_read(path, qs):
         rec = (cm_doc or {}).get("commodities", {}).get(sym) if cm_doc else None
         return {"generated": True, "commodity": rec} if rec else {"symbol": sym, "generated": False,
                 "message": "No commodity record for this symbol."}
+    # ---- Multi-indicator engine (read-only, independent) ----
+    if path == "/api/system/multisignal" or path == "/api/system/multisignal/overview":
+        md = store.get_multisignal() if store else None
+        if not md:
+            return {"generated": False, "message": "Multi-indicator not generated yet. Run python -m intel.scan_multisignal."}
+        if path == "/api/system/multisignal/overview":
+            return {k: v for k, v in md.items() if k != "stocks"} | {"generated": True}
+        return dict(md, generated=True)
+    if path == "/api/system/multisignal/stock":
+        md = store.get_multisignal() if store else None
+        sym = (qs.get("symbol") or [""])[0].upper()
+        if not sym:
+            return {"error": "missing symbol"}
+        rec = (md or {}).get("stocks", {}).get(sym) if md else None
+        return {"generated": True, "stock": rec} if rec else {"symbol": sym, "generated": False,
+                "message": "No multi-indicator record for this symbol."}
     # ---- Phase 6: System monitoring (read-only) ----
     if path == "/api/system/health":
         h = store.get_health() if store else None

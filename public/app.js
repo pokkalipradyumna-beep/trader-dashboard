@@ -65,7 +65,7 @@ function showPage(name) {
   document.title = (name === "search" && currentSym) ? currentSym.replace(".NS", "") + " · Trader"
     : (PAGE_TITLES[name] ? PAGE_TITLES[name] + " · Trader" : "Trader");
   if (name === "search" && !chartReady) initChart();
-  if (name === "home") { loadHome(); loadCommoditiesHome(); loadHomeOutlook(); }
+  if (name === "home") { loadHome(); loadCommoditiesHome(); loadHomeOutlook(); loadHomeMulti(); }
   if (name === "dashboard") loadHoldings();
   if (name === "watchlist") loadWatchlist();
   if (name === "screeners") loadScreeners();
@@ -1503,6 +1503,7 @@ function renderDetail(d) {
   let html = `<nav class="d-subnav">
       <button data-anchor="d-analysis" class="active">Analysis</button>
       <button data-anchor="d-outlook">Outlook</button>
+      <button data-anchor="d-multi">Multi-signal</button>
       <button data-anchor="d-regime">Regime</button>
       <button data-anchor="d-optimize">Backtest</button>
       <button data-anchor="d-recommend">Recommendation</button>
@@ -1528,6 +1529,8 @@ function renderDetail(d) {
     </div></section>
     <section class="d-sec d-sec-feature" id="d-outlook"><h2 class="d-h"><span class="d-num">★</span>Predictive outlook <span class="d-tag">evidence-based · not a probability</span></h2>
       <div id="outlookBox"><div class="scanhint"><span class="spinner"></span>Building predictive outlook…</div></div></section>
+    <section class="d-sec d-sec-feature" id="d-multi"><h2 class="d-h"><span class="d-num">⊞</span>Multi-indicator analysis <span class="d-tag">many indicators · independent engine</span></h2>
+      <div id="multiBox"><div class="scanhint"><span class="spinner"></span>Analysing indicators together…</div></div></section>
     <div id="taSummaryWrap"></div>
     <section class="d-sec" id="d-regime"><h2 class="d-h"><span class="d-num">2</span>Market regime <span class="d-tag">independent analysis</span></h2>
       <div id="regimeBox"><div class="scanhint"><span class="spinner"></span>Loading regime analysis…</div></div></section>
@@ -1600,6 +1603,7 @@ function renderDetail(d) {
   wireDetailSubnav();  // sticky Analysis/Regime/Fundamentals/News jump nav
   renderTASummary();   // optional plain-English summary (from selected indicators), when enabled
   loadOutlook(d.symbol);// async: fills the Predictive-outlook section (TIS Phase 7, reuses regime/strategy/fundamentals)
+  loadMulti(d.symbol); // async: fills the Multi-indicator analysis section + 3-way comparison (independent engine)
   loadRegime(d.symbol);// async: fills the Market-regime section (TIS Phase 2, independent engine)
   loadOptimize(d.symbol);// async: fills the Strategy-backtest section (TIS Phase 3, walk-forward)
   loadRecommend(d.symbol);// async: fills the System-recommendation section (TIS Phase 4)
@@ -1706,6 +1710,41 @@ async function loadCommoditiesHome() {
   box.querySelectorAll(".cmd-tile").forEach((b) => b.addEventListener("click", () => { showPage("commodities"); setTimeout(() => openCommodity(b.dataset.sym), 60); }));
   const oa = box.querySelector(".cmd-openall"); if (oa) oa.addEventListener("click", () => showPage("commodities"));
 }
+/* ---------- Multi-Indicator Opportunities (homepage, read-only) ---------- */
+const MI_REC = { "STRONG BUY": "buy", "BUY": "buy", "HOLD": "hold", "WAIT": "wait", "SELL": "sell", "INSUFFICIENT EVIDENCE": "muted" };
+let MULTI_CACHE = null, miStyle = "swing";
+async function loadHomeMulti() {
+  const box = $("homeMulti"); if (!box) return;
+  if (!MULTI_CACHE) {
+    try { MULTI_CACHE = await fetch("/api/system/multisignal/overview").then((r) => r.json()); }
+    catch (e) { box.innerHTML = `<div class="mk-empty">Multi-indicator engine unavailable (offline).</div>`; return; }
+  }
+  renderHomeMulti();
+}
+function renderHomeMulti() {
+  const box = $("homeMulti"), j = MULTI_CACHE; if (!box || !j) return;
+  if (!j.generated || !j.opportunities) { box.innerHTML = `<div class="mk-empty">Multi-indicator data not generated yet.</div>`; return; }
+  const ops = j.opportunities[miStyle] || [];
+  if (!ops.length) {
+    box.innerHTML = `<div class="mi-empty"><b>No ${miStyle} BUY opportunities right now.</b><br>The engine found nothing that clears its multi-indicator gate for this style today — shown honestly rather than forcing a pick.${miStyle === "intraday" && !j.intraday_available ? " Intraday needs 15-min data, which the free feed didn't provide this run." : ""}</div>`;
+    return;
+  }
+  box.innerHTML = ops.map((o) => {
+    const chgPc = ""; // price % handled on the stock page; here show rec + evidence
+    return `<button class="mi-card" data-sym="${_esc(o.symbol)}" type="button">
+      <div class="mi-card-h"><span class="mi-name">${_esc(o.name || o.symbol)}</span>
+        <span class="cmd-rec ${MI_REC[o.recommendation] || "muted"}">${_esc(o.recommendation)}</span></div>
+      <div class="mi-sub">${_esc(o.symbol.replace(".NS", ""))} · ₹${fmt(o.price)} · Evidence: <b>${_esc(o.evidence_strength)}</b></div>
+      <div class="mi-why">${_esc(o.reason || "")}</div>
+      <div class="mi-tags">${(o.top_support || []).map((s) => `<span class="mi-tag up">▲ ${_esc(s)}</span>`).join("")}
+        ${(o.top_conflict || []).map((s) => `<span class="mi-tag down">▼ ${_esc(s)}</span>`).join("")}</div>
+    </button>`;
+  }).join("");
+  box.querySelectorAll(".mi-card[data-sym]").forEach((b) => b.addEventListener("click", () => loadStock(b.dataset.sym)));
+}
+document.querySelectorAll("#miStyleTabs .mi-tab").forEach((b) =>
+  b.addEventListener("click", () => { miStyle = b.dataset.mstyle; document.querySelectorAll("#miStyleTabs .mi-tab").forEach((x) => x.classList.toggle("active", x === b)); renderHomeMulti(); }));
+
 // Predictive-outlook market summary (reuses /api/system/outlook/overview; never
 // re-computes). Shows the directional lean per horizon as a stacked bar.
 let OUTLOOK_SUMMARY_LOADED = false;
@@ -1811,6 +1850,80 @@ function commodityCard(hzKey, o) {
     ${o.invalidation && o.invalidation.length ? `<div class="ol-evgrp"><div class="ol-evlbl">What would change it</div>${o.invalidation.map((t) => `<div class="ol-ev">${_esc(t)}</div>`).join("")}</div>` : ""}
     <div class="ol-asof">Last candle: ${_esc(o.last_candle || "—")} · ${_esc(o.interval || "")} · ${_esc(o.data_status || "")}</div>
   </div>`;
+}
+
+/* ---------- Multi-indicator analysis (stock page, read-only) ---------- */
+const STANCE_CLS = { bull: "up", bear: "down", neutral: "", risk: "warn" };
+const STANCE_SYM = { bull: "▲", bear: "▼", neutral: "–", risk: "⚠" };
+function miIndicatorRow(i) {
+  return `<div class="mi-ind ${STANCE_CLS[i.stance] || ""}"><span class="mi-ind-s">${STANCE_SYM[i.stance] || "–"}</span>
+    <span class="mi-ind-n">${_esc(i.name)}</span><span class="mi-ind-v">${i.value != null ? _esc(String(i.value)) : "—"}</span>
+    <span class="mi-ind-i">${_esc(i.interpretation || "")}</span></div>`;
+}
+function miStyleBlock(st) {
+  if (!st) return "";
+  const rec = st.recommendation || "—";
+  if (rec === "INSUFFICIENT EVIDENCE") {
+    return `<div class="mi-style"><div class="mi-style-h"><b>${_esc(st.label)}</b>
+      <span class="cmd-rec muted">INSUFFICIENT EVIDENCE</span></div>
+      <div class="mi-reason">${_esc(st.reason || "Not enough reliable data for this style.")}</div></div>`;
+  }
+  const rel = st.reliability || {};
+  const lv = st.levels || {};
+  const relRow = rel.status === "COMPLETED"
+    ? `<div class="mi-rel">Historical reliability (walk-forward, reused): config <b>${_esc(rel.best_config || "—")}</b> · ${rel.oos_trades || 0} OOS trades · win ${rel.win_rate != null ? rel.win_rate + "%" : "—"} · PF ${rel.profit_factor ?? "—"} · exp ${rel.expectancy_pct != null ? rel.expectancy_pct + "%" : "—"} · maxDD ${rel.max_drawdown_pct != null ? rel.max_drawdown_pct + "%" : "—"} · ${rel.reliable ? "<span class='up'>reliable</span>" : "<span class='warn'>not yet reliable</span>"}</div>`
+    : `<div class="mi-rel muted">No walk-forward validated configuration for this stock (Phase-3 ${_esc(rel.status || "n/a")}).</div>`;
+  const levels = (lv.entry_ref || lv.invalidation) ? `<div class="mi-levels">
+      ${lv.entry_ref ? `<span>Entry ref ₹${fmt(lv.entry_ref)}</span>` : ""}${lv.stop ? `<span>Stop ₹${fmt(lv.stop)} (risk ${lv.risk_pct}%)</span>` : ""}
+      ${lv.invalidation ? `<div class="mi-inval">Invalidation: ${_esc(lv.invalidation)}</div>` : ""}</div>` : "";
+  const sup = (st.supporting || []).map(miIndicatorRow).join("");
+  const con = (st.contradicting || []).map(miIndicatorRow).join("");
+  const risk = (st.risks || []).map(miIndicatorRow).join("");
+  const conflicts = (st.conflicts || []).map((c) => `<div class="mi-conflict">⚠ ${_esc(c)}</div>`).join("");
+  return `<div class="mi-style">
+    <div class="mi-style-h"><b>${_esc(st.label)}</b>
+      <span class="cmd-rec ${MI_REC[rec] || "muted"}">${_esc(rec)}</span>
+      <span class="mi-ev">Evidence: ${_esc(st.evidence_strength)}</span></div>
+    <div class="mi-reason">${_esc(st.reason || "")}</div>
+    ${conflicts}
+    ${sup ? `<div class="mi-grp"><div class="ol-evlbl ok">Supporting</div>${sup}</div>` : ""}
+    ${con ? `<div class="mi-grp"><div class="ol-evlbl no">Contradicting</div>${con}</div>` : ""}
+    ${risk ? `<div class="mi-grp"><div class="ol-evlbl warn">Risks</div>${risk}</div>` : ""}
+    ${levels}
+    ${relRow}</div>`;
+}
+async function loadMulti(sym) {
+  const box = $("multiBox"); if (!box) return;
+  let j;
+  try { j = await fetch("/api/system/multisignal/stock?symbol=" + encodeURIComponent(sym)).then((r) => r.json()); }
+  catch (e) { box.innerHTML = `<div class="note">Multi-indicator analysis unavailable (offline).</div>`; return; }
+  if (!j || !j.generated || !j.stock) {
+    box.innerHTML = `<div class="note">No multi-indicator analysis on file for this stock yet. It runs as an offline batch that reuses existing price data and the walk-forward reliability — it does not re-fetch or re-optimise.</div>`;
+    return;
+  }
+  const styles = j.stock.styles || {};
+  box.innerHTML = `<div class="mi-intro">An independent engine that analyses trend, momentum, volatility, breakout, volume and market regime <b>together</b> for three trading styles. Correlated band indicators (Bollinger/Keltner/ATR) count once. It is separate from the TIS recommendation and the weekly 9/21/50 strategy — compare them below.</div>
+    <div id="miCompare"></div>
+    <div class="mi-styles">${["swing", "positional", "intraday"].map((s) => miStyleBlock(styles[s])).join("")}</div>`;
+  loadMultiCompare(sym, styles);
+}
+// 3-way comparison: TIS recommendation vs Multi-indicator vs Predictive outlook (swing).
+async function loadMultiCompare(sym, styles) {
+  const el = $("miCompare"); if (!el) return;
+  const multiSwing = (styles.swing || {}).recommendation || "—";
+  let tis = "—", outlook = "—";
+  try { const r = await fetch("/api/system/recommend/stock?symbol=" + encodeURIComponent(sym)).then((x) => x.json());
+    tis = (((r.stock || {}).styles || {}).swing || {}).recommendation || "—"; } catch (e) {}
+  try { const o = await fetch("/api/system/outlook/stock?symbol=" + encodeURIComponent(sym)).then((x) => x.json());
+    outlook = (((o.stock || {}).horizons || {}).swing || {}).direction || "—"; } catch (e) {}
+  const agree = (multiSwing === tis);
+  const cell = (label, val, cls) => `<div class="mi-cmp-cell"><div class="mi-cmp-l">${label}</div><div class="mi-cmp-v ${cls || ""}">${_esc(val)}</div></div>`;
+  el.innerHTML = `<div class="mi-compare">
+      ${cell("TIS recommendation", tis, "")}
+      ${cell("Multi-indicator", multiSwing, MI_REC[multiSwing] ? "rec-" + MI_REC[multiSwing] : "")}
+      ${cell("Predictive outlook", outlook, "")}
+    </div>
+    <div class="mi-cmp-note">${agree ? "✓ The independent engines agree on the swing view." : "The engines differ on the swing view — each uses different inputs: the TIS rec is gated on the weekly method + Phase-3 backtest, the multi-indicator engine weighs many daily indicators together, and the outlook is a directional lean. Disagreement means the evidence is mixed; treat it as lower conviction."}</div>`;
 }
 
 /* ---------- Market Regime (TIS Phase 2 — independent engine, read-only) ---------- */
