@@ -9,6 +9,7 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" />
   <link rel="stylesheet" href="styles.css" />
+  <link rel="stylesheet" href="autotrade.css" />
   <script src="https://unpkg.com/lightweight-charts@5.3.0/dist/lightweight-charts.standalone.production.js"></script>
 </head>
 <body>
@@ -29,6 +30,8 @@
         <div class="nav-group">Manage</div>
         <button class="side-link" data-page="dashboard"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 21h18"/><path d="M5 21V8l5-4 5 4"/><path d="M15 21V12l4-2v11"/></svg><span>Portfolio</span></button>
         <button class="side-link" data-page="alerts"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 9a6 6 0 1 1 12 0c0 5 2 6 2 6H4s2-1 2-6z"/><path d="M10 20a2 2 0 0 0 4 0"/></svg><span>Alerts</span></button>
+        <div class="nav-group">Automate</div>
+        <button class="side-link" data-page="autotrade"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2v4M12 18v4M4.9 4.9l2.8 2.8M16.3 16.3l2.8 2.8M2 12h4M18 12h4M4.9 19.1l2.8-2.8M16.3 7.7l2.8-2.8"/><circle cx="12" cy="12" r="3.2"/></svg><span>Auto Trading</span></button>
         <div class="nav-group">Track</div>
         <button class="side-link" data-page="journal"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="5" y="3" width="14" height="18" rx="2"/><path d="M9 3v18"/><path d="M12.5 8h3.5M12.5 12h3.5"/></svg><span>Journal</span></button>
         <button class="side-link" data-page="reports"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M7 3h8l4 4v14H7z"/><path d="M14 3v5h5"/></svg><span>Reports</span></button>
@@ -288,6 +291,9 @@
           <div id="coverageBody"></div>
         </section>
 
+        <!-- AUTOMATED TRADING (rendered by autotrade.js) -->
+        <section id="page-autotrade" class="page"></section>
+
         <!-- SETTINGS -->
         <section id="page-settings" class="page">
           <div class="pagehead">
@@ -302,5 +308,6 @@
   <div id="toasts" class="toastwrap"></div>
 
   <script src="app.js"></script>
+  <script src="autotrade.js"></script>
 </body>
 </html>

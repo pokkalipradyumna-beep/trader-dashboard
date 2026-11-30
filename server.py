@@ -15,6 +15,7 @@ import engine
 import holdings
 import quality
 import valuation
+import autotrade
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 WEB = os.path.join(HERE, "public")
@@ -732,6 +733,77 @@ def _merge_news_factors(store, sym, rec):
         return rec
 
 
+# ---- Automated Trading (Milestone 1) — additive, independent of every engine --
+# These endpoints only READ the static meta file and run the pure autotrade
+# simulator against candles fetched via the existing feed (_candles). They touch
+# no protected file and place no orders. All user state (strategies, paper
+# trades, risk settings, broker status) lives in the browser, like holdings.
+_AT_META = None
+
+
+def _autotrade_meta():
+    global _AT_META
+    if _AT_META is None:
+        for p in (os.path.join(HERE, "autotrade_meta.json"),
+                  os.path.join(HERE, "public", "autotrade_meta.json"),
+                  "autotrade_meta.json"):
+            try:
+                with open(p, encoding="utf-8") as fh:
+                    _AT_META = json.load(fh)
+                    break
+            except Exception:  # noqa: BLE001 — try the next candidate path
+                continue
+        if _AT_META is None:
+            _AT_META = {}
+    return _AT_META
+
+
+def _autotrade_tf(tf_id):
+    """Resolve a strategy timeframe id to (interval, range, available, note)."""
+    for tf in (_autotrade_meta().get("timeframes") or []):
+        if tf.get("id") == tf_id:
+            return tf
+    return None
+
+
+def _autotrade_backtest(body):
+    """Run the paper simulator for one strategy. Fetches candles honestly and
+    returns a data_status the UI renders — never fabricates data."""
+    strategy = body.get("strategy") or {}
+    risk = body.get("risk") or {}
+    costs = body.get("costs") or {}
+    instrument = strategy.get("instrument") or {}
+    symbol = instrument.get("symbol") or body.get("symbol")
+    tf_id = strategy.get("timeframe") or body.get("timeframe") or "daily"
+    tf = _autotrade_tf(tf_id)
+    if not tf or not tf.get("available"):
+        note = (tf or {}).get("note") or "This timeframe is not available from the data feed."
+        return {"data_status": "data_unavailable", "data_note": note,
+                "symbol": symbol, "timeframe": tf_id, "trades": [], "rejections": [],
+                "open_position": None, "realised_pnl": 0.0, "unrealised_pnl": 0.0, "stats": {}}
+    if (instrument.get("type") or "equity") in ("index_option", "stock_option"):
+        # Sizing/risk still runs inside autotrade; execution is marked unavailable.
+        return autotrade.backtest(strategy, [], risk, costs)
+    if not symbol:
+        return {"data_status": "error", "data_note": "No symbol specified.",
+                "trades": [], "rejections": [], "open_position": None,
+                "realised_pnl": 0.0, "unrealised_pnl": 0.0, "stats": {}}
+    try:
+        data = _candles(symbol, tf.get("interval", "1d"), tf.get("range"))
+        bars = data.get("bars") or []
+    except engine.FeedError as fe:
+        return {"data_status": "data_unavailable", "data_note": str(fe),
+                "symbol": symbol, "timeframe": tf_id, "trades": [], "rejections": [],
+                "open_position": None, "realised_pnl": 0.0, "unrealised_pnl": 0.0, "stats": {}}
+    res = autotrade.backtest(strategy, bars, risk, costs)
+    res["symbol"] = symbol
+    res["timeframe"] = tf_id
+    res["candles_fetched"] = len(bars)
+    res["as_of"] = data.get("as_of")
+    res["currency"] = data.get("currency")
+    return res
+
+
 class Handler(BaseHTTPRequestHandler):
     def _send(self, code, body, ctype="application/json"):
         b = body.encode("utf-8") if isinstance(body, str) else body
@@ -751,6 +823,11 @@ class Handler(BaseHTTPRequestHandler):
         # request path in __vpath; locally __vpath is absent and u.path is used.
         u = u._replace(path=(parse_qs(u.query).get("__vpath") or [u.path])[0])
         try:
+            if u.path == "/api/autotrade/backtest":
+                n = int(self.headers.get("Content-Length", "0"))
+                body = json.loads(self.rfile.read(n) or b"{}")
+                self._send(200, json.dumps(_autotrade_backtest(body)))
+                return
             if u.path == "/api/holdings":
                 n = int(self.headers.get("Content-Length", "0"))
                 body = json.loads(self.rfile.read(n) or b"{}")
@@ -833,6 +910,9 @@ class Handler(BaseHTTPRequestHandler):
                 return
             if u.path == "/api/intradayscan":
                 self._send(200, json.dumps(_intraday_scan()))
+                return
+            if u.path == "/api/autotrade/meta":
+                self._send(200, json.dumps(_autotrade_meta()))
                 return
             if u.path.startswith("/api/system/"):
                 self._send(200, json.dumps(_system_read(u.path, qs)))

@@ -1,0 +1,111 @@
+{
+  "_note": "Static reference data for the INVESTOR Automated Trading module. NSE F&O lot sizes are publicly published by the exchange (point-in-time; verify against the live NSE circular before any real order). Nothing here is a price or a quote.",
+  "as_of": "2026-11-30",
+  "instruments": [
+    {"id": "equity", "label": "NSE equity stock", "executable": true},
+    {"id": "index_option", "label": "Index option", "executable": false,
+     "note": "Configurable & risk-checked (lot size) but not paper-executed — no option premium/greeks feed."},
+    {"id": "stock_option", "label": "Stock option", "executable": false,
+     "note": "Configurable & risk-checked (lot size) but not paper-executed — no option premium/greeks feed."}
+  ],
+  "timeframes": [
+    {"id": "1m", "label": "1 minute", "interval": "1m", "range": "5d", "available": true, "intraday": true, "note": "~15-min delayed; shallow history (~5 days)."},
+    {"id": "2m", "label": "2 minutes", "interval": "2m", "range": "1mo", "available": true, "intraday": true, "note": "~15-min delayed; ~60-day history."},
+    {"id": "3m", "label": "3 minutes", "interval": "3m", "range": null, "available": false, "intraday": true, "note": "Not offered by the data feed — never synthesized."},
+    {"id": "5m", "label": "5 minutes", "interval": "5m", "range": "1mo", "available": true, "intraday": true, "note": "~15-min delayed; ~60-day history."},
+    {"id": "15m", "label": "15 minutes", "interval": "15m", "range": "1mo", "available": true, "intraday": true, "note": "~15-min delayed; ~60-day history."},
+    {"id": "daily", "label": "Daily", "interval": "1d", "range": "2y", "available": true, "intraday": false, "note": "End-of-day, ~15-min delayed for the latest bar."},
+    {"id": "weekly", "label": "Weekly", "interval": "1wk", "range": "5y", "available": true, "intraday": false, "note": "Weekly candles; deep history."}
+  ],
+  "indicators": [
+    {"id": "bollinger", "label": "Bollinger Bands", "params": {"period": 20, "stddev": 2}, "fields": ["bb.upper", "bb.mid", "bb.lower", "bb.pctb"]},
+    {"id": "ema", "label": "EMA", "params": {"period": 21}, "fields": ["ema.9", "ema.21", "ema.50"]},
+    {"id": "rsi", "label": "RSI", "params": {"period": 14}, "fields": ["rsi"]},
+    {"id": "macd", "label": "MACD", "params": {"fast": 12, "slow": 26, "signal": 9}, "fields": ["macd.line", "macd.signal", "macd.hist"]},
+    {"id": "vwap", "label": "VWAP", "params": {}, "fields": ["vwap"]},
+    {"id": "supertrend", "label": "Supertrend", "params": {"period": 10, "mult": 3}, "fields": ["supertrend.line", "supertrend.dir"]},
+    {"id": "adx", "label": "ADX", "params": {"period": 14}, "fields": ["adx"]},
+    {"id": "volume", "label": "Volume", "params": {"period": 20}, "fields": ["volume", "volume.sma20"]}
+  ],
+  "operators": [
+    {"id": "gt", "label": "is above"},
+    {"id": "lt", "label": "is below"},
+    {"id": "gte", "label": "is at or above"},
+    {"id": "lte", "label": "is at or below"},
+    {"id": "cross_above", "label": "crosses above"},
+    {"id": "cross_below", "label": "crosses below"}
+  ],
+  "lot_sizes": {
+    "_note": "Representative NSE F&O lot sizes (publicly published). Verify against the current NSE circular before any live order in the next milestone.",
+    "NIFTY": 75,
+    "BANKNIFTY": 35,
+    "FINNIFTY": 65,
+    "MIDCPNIFTY": 140,
+    "SENSEX": 20,
+    "RELIANCE.NS": 500,
+    "TCS.NS": 175,
+    "INFY.NS": 400,
+    "HDFCBANK.NS": 550,
+    "ICICIBANK.NS": 700,
+    "SBIN.NS": 750,
+    "TATAMOTORS.NS": 1425,
+    "TATASTEEL.NS": 5500,
+    "AXISBANK.NS": 625,
+    "ITC.NS": 1600,
+    "WIPRO.NS": 3000,
+    "MARUTI.NS": 50,
+    "SUNPHARMA.NS": 350,
+    "BHARTIARTL.NS": 475,
+    "LT.NS": 150
+  },
+  "templates": [
+    {
+      "id": "bollinger_mean_reversion",
+      "name": "Bollinger mean-reversion (5m)",
+      "description": "Buy a stretch back toward the mean: price tags the lower Bollinger band while above VWAP, with a volume pickup; exit at the middle band or a stop. Starting settings — tune them freely.",
+      "instrument": {"type": "equity", "symbol": "SBIN.NS"},
+      "timeframe": "5m",
+      "indicators": {
+        "bollinger": {"period": 20, "stddev": 2},
+        "vwap": {},
+        "volume": {"period": 20}
+      },
+      "entry": {
+        "logic": "AND",
+        "conditions": [
+          {"field": "price.close", "op": "lte", "field2": "bb.lower"},
+          {"field": "price.close", "op": "gte", "field2": "vwap"},
+          {"field": "volume", "op": "gt", "field2": "volume.sma20"}
+        ]
+      },
+      "exit": {
+        "logic": "OR",
+        "conditions": [
+          {"field": "price.close", "op": "gte", "field2": "bb.mid"}
+        ]
+      },
+      "stop_loss": {"type": "percent", "value": 1.0},
+      "target": {"type": "percent", "value": 1.5},
+      "trailing": {"on": false, "type": "percent", "value": 0.5},
+      "max_hold_bars": 24,
+      "session": {"start": "09:15", "end": "15:15"},
+      "max_trades_per_day": 5
+    }
+  ],
+  "brokers": [
+    {"id": "upstox", "label": "Upstox", "status": "awaiting_approval",
+     "note": "Account awaiting approval. An Analytics token does NOT grant order-placement permission — order scope is a separate approval.",
+     "capabilities": {"market_data": "planned", "order_placement": "not_authorized"}},
+    {"id": "groww", "label": "Groww", "status": "planned",
+     "note": "Integration planned. No credentials requested or stored.",
+     "capabilities": {"market_data": "planned", "order_placement": "planned"}}
+  ],
+  "default_risk": {
+    "capital": 10000,
+    "risk_per_trade_pct": 1.0,
+    "max_concurrent_risk": 200,
+    "max_daily_loss": 200,
+    "max_open_positions": 2,
+    "max_trades_per_day": 5
+  }
+}
