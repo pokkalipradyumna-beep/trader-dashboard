@@ -272,7 +272,16 @@ def _intraday(symbol, interval="15m", rng="5d"):
     the weekly engine: it keeps full unix timestamps (engine.fetch_candles collapses
     to date-only, which is correct for W/D/M but loses the time of day). Reuses the
     engine's Yahoo URL builder + SSL context only; it changes no engine function and
-    never touches the weekly 9/21·21/50 signal logic. Data is Yahoo ~15-min delayed."""
+    never touches the weekly 9/21·21/50 signal logic. Data is Yahoo ~15-min delayed
+    (or Upstox when available)."""
+    # Upstox primary for intraday minute/hour candles.
+    try:
+        _up = engine._router_candles(symbol, interval, rng)
+        if _up is not None and _up.get("intraday"):
+            return {"currency": _up["currency"], "as_of": _up["as_of"],
+                    "interval": interval, "bars": _up["bars"], "source": "upstox"}
+    except Exception:  # noqa: BLE001
+        pass
     import urllib.request as _ur, urllib.error as _ue
     req = _ur.Request(engine._yahoo_url(symbol, rng, interval), headers={"User-Agent": engine.UA})
     try:
@@ -301,7 +310,7 @@ def _intraday(symbol, interval="15m", rng="5d"):
         raise engine.NoDataError("No usable intraday data for %s right now." % symbol)
     meta = r.get("meta") or {}
     return {"currency": meta.get("currency", "INR"), "as_of": meta.get("regularMarketTime"),
-            "interval": interval, "bars": bars}
+            "interval": interval, "bars": bars, "source": "yahoo"}
 
 
 # Chart data plumbing ONLY — flexible range x interval candles for the Trade-page
@@ -320,6 +329,15 @@ def _candles(symbol, interval, rng=None, days=None):
     iv = "60m" if interval == "1h" else interval
     if iv not in _VALID_IV:
         iv = "1d"
+    # Upstox primary (native 1/2/3/5/15/30m + hourly + daily/weekly/monthly).
+    try:
+        _up = engine._router_candles(symbol, iv, rng or ("5d" if iv in _INTRADAY_IV else "1y"))
+        if _up is not None:
+            return {"symbol": symbol, "interval": iv, "intraday": _up["intraday"],
+                    "currency": _up["currency"], "as_of": _up["as_of"],
+                    "bars": _up["bars"], "source": "upstox"}
+    except Exception:  # noqa: BLE001
+        pass
     import re as _re
     base = engine._yahoo_url(symbol, rng or "1y", iv)
     # Precise multi-year windows use period1/period2 (Yahoo has no native 3y range).
@@ -368,7 +386,7 @@ def _candles(symbol, interval, rng=None, days=None):
     meta = r.get("meta") or {}
     return {"symbol": symbol, "interval": iv, "intraday": intraday,
             "currency": meta.get("currency", "INR"),
-            "as_of": meta.get("regularMarketTime"), "bars": bars}
+            "as_of": meta.get("regularMarketTime"), "bars": bars, "source": "yahoo"}
 
 
 def _news_company(symbol):

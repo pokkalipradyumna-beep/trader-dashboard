@@ -8,10 +8,34 @@ weekly timeframe only.
 """
 import datetime as _dt
 import json
+import os
 import ssl
 import time
 import urllib.error
 import urllib.request
+
+
+def _router_candles(symbol, interval, rng):
+    """Upstox-primary candles (or None -> Yahoo). Never raises. The signal math
+    is UNCHANGED — only the OHLC source may change, and every path uses this same
+    router, so the homepage/scanner/stock page stay consistent."""
+    if os.environ.get("INVESTOR_UPSTOX_PRIMARY", "1") == "0":
+        return None
+    try:
+        import upstox
+        return upstox.router_candles(symbol, interval, rng)
+    except Exception:  # noqa: BLE001
+        return None
+
+
+def _router_quote(symbol):
+    if os.environ.get("INVESTOR_UPSTOX_PRIMARY", "1") == "0":
+        return None
+    try:
+        import upstox
+        return upstox.router_quote(symbol)
+    except Exception:  # noqa: BLE001
+        return None
 
 # TLS context: the machine's system trust store (which, unlike certifi's Mozilla
 # bundle, contains any antivirus/corporate interception root this network uses).
@@ -75,6 +99,11 @@ def _yahoo_url(sym, rng, interval):
 
 
 def fetch_candles(symbol, interval="1wk", rng="2y"):
+    # Upstox PRIMARY (native all timeframes); any issue -> Yahoo below. The bar
+    # shape is identical, so the signal/EMA logic downstream is untouched.
+    _up = _router_candles(symbol, interval, rng)
+    if _up is not None:
+        return _up
     req = urllib.request.Request(_yahoo_url(symbol, rng, interval), headers={"User-Agent": UA})
     try:
         with urllib.request.urlopen(req, timeout=25, context=_SSL_CTX) as resp:
@@ -135,7 +164,7 @@ def fetch_candles(symbol, interval="1wk", rng="2y"):
     meta = r.get("meta") or {}
     return {"currency": meta.get("currency", "INR"),
             "price": meta.get("regularMarketPrice"),
-            "as_of": meta.get("regularMarketTime"), "bars": bars}
+            "as_of": meta.get("regularMarketTime"), "bars": bars, "source": "yahoo"}
 
 
 def _series(bars, vals):
@@ -277,7 +306,7 @@ def _compute(symbol, tf):
         "confluence": conf,
         "symbol": symbol.upper(), "tf": tf, "currency": disp["currency"],
         "price": disp["price"] if tf != "W" else disp["price"],
-        "as_of": disp.get("as_of"),
+        "as_of": disp.get("as_of"), "source": disp.get("source", "yahoo"),
         "last_close": bars[-1]["close"] if bars else None, "prev_close": prev_close,
         "last_week": last_week,
         "candles": [{"time": b["time"], "open": round(b["open"], 2), "high": round(b["high"], 2),
@@ -299,11 +328,17 @@ def quote(symbol):
     hit = _QCACHE.get(key)
     if hit and now - hit[0] < _QTTL:
         return hit[1]
-    d = fetch_candles(symbol, "1d", "5d")
-    bars = d["bars"]
-    q = {"price": d.get("price") or (bars[-1]["close"] if bars else None),
-         "prev_close": bars[-2]["close"] if len(bars) >= 2 else None,
-         "as_of": d.get("as_of")}
+    # Upstox PRIMARY for the live quote (real LTP + prev close + exchange time).
+    up = _router_quote(symbol)
+    if up and up.get("price") is not None:
+        q = {"price": up["price"], "prev_close": up.get("prev_close"),
+             "as_of": up.get("as_of"), "source": "upstox"}
+    else:
+        d = fetch_candles(symbol, "1d", "5d")
+        bars = d["bars"]
+        q = {"price": d.get("price") or (bars[-1]["close"] if bars else None),
+             "prev_close": bars[-2]["close"] if len(bars) >= 2 else None,
+             "as_of": d.get("as_of"), "source": d.get("source", "yahoo")}
     _QCACHE[key] = (now, q)
     return q
 

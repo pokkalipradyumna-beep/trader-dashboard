@@ -1172,15 +1172,17 @@ function showChartError(sym, e) {
   if (rb) rb.addEventListener("click", () => (currentTfKey === "method" ? loadStock(sym) : loadChart(currentTfKey, currentIv)));
 }
 
-function freshnessText(asOf) {
-  if (!asOf) return "";
+function freshnessText(asOf, source) {
+  if (!asOf) return source ? _srcLabel(source) : "";
   const ms = asOf * 1000, dt = new Date(ms);
   const t = dt.toLocaleTimeString("en-IN", { hour: "2-digit", minute: "2-digit", hour12: false, timeZone: "Asia/Kolkata" });
   const ageMin = Math.round((Date.now() - ms) / 60000);
-  if (ageMin <= 25 && ageMin >= 0) return `as of ${t} IST · ~${Math.max(ageMin, 1)} min delayed`;
+  const src = source ? _srcLabel(source) + " · " : "";
+  if (ageMin <= 25 && ageMin >= 0) return `${src}as of ${t} IST · ~${Math.max(ageMin, 1)} min delayed`;
   const day = dt.toLocaleDateString("en-IN", { day: "numeric", month: "short", timeZone: "Asia/Kolkata" });
-  return `last quote ${t} IST · ${day}`;
+  return `${src}last quote ${t} IST · ${day}`;
 }
+function _srcLabel(s) { return s === "upstox" ? "Upstox" : "Yahoo"; }
 // Draw a candle/line set + all client-side indicators. Used by the Method view
 // (weekly strategy, with markers) AND by the flexible timeframe loader. The
 // weekly 9/21/50 STRATEGY itself is never computed here — markers come from the
@@ -1227,7 +1229,7 @@ function renderChart(d) {
   const nm = $("cName"); if (nm) nm.textContent = (d.quality && d.quality.name) || "";
   const ex = $("cExch"); if (ex) ex.textContent = /\.NS$/i.test(d.symbol) ? "NSE" : /\.BO$/i.test(d.symbol) ? "BSE" : "";
   $("cPrice").textContent = d.price != null ? "₹" + fmt(d.price) : "";
-  $("cFresh").textContent = freshnessText(d.as_of);
+  $("cFresh").textContent = freshnessText(d.as_of, d.source);
   const chg = (d.last_close != null && d.prev_close) ? (d.last_close - d.prev_close) / d.prev_close * 100 : null;
   const ce = $("cChg");
   const chgAbs = (d.last_close != null && d.prev_close != null) ? (d.last_close - d.prev_close) : null;
@@ -2918,9 +2920,9 @@ async function renderHealthPage() {
   }).join("");
   const sch = h.schedule || {}, inf = h.infra || {};
   const sources = `
-    <div class="hp-src"><span class="hp-src-k">Market data (primary)</span><span class="hp-badge ok">Yahoo Finance</span><span class="hp-dim">delayed ~15 min · live quotes + candles</span></div>
-    <div class="hp-src"><span class="hp-src-k">Upstox integration</span><span class="hp-badge muted">configured</span><span class="hp-dim">REST V3 ready — not yet the runtime source</span></div>
-    <div class="hp-src"><span class="hp-src-k">Live tick stream</span><span class="hp-badge muted">off</span><span class="hp-dim">needs a persistent worker (opt-in, not enabled)</span></div>
+    <div class="hp-src"><span class="hp-src-k">Market data (primary)</span><span class="hp-badge ok">Upstox V3</span><span class="hp-dim">REST · quotes + candles for mapped NSE stocks</span></div>
+    <div class="hp-src"><span class="hp-src-k">Fallback</span><span class="hp-badge ok">Yahoo Finance</span><span class="hp-dim">delayed ~15 min · used when Upstox is unavailable or a symbol isn't mapped</span></div>
+    <div class="hp-src"><span class="hp-src-k">Live tick stream</span><span class="hp-badge muted">off</span><span class="hp-dim">second-by-second needs a persistent worker (opt-in, not enabled)</span></div>
     <div class="hp-src"><span class="hp-src-k">Broker / orders</span><span class="hp-badge ok">Paper</span><span class="hp-dim">live order placement disabled</span></div>`;
   const hist = (h.history || []).slice(-6).reverse().map((r) => {
     const f = (r.results || []).filter((x) => x.status !== "SUCCESS").length;
@@ -3600,7 +3602,7 @@ async function refreshQuoteQuiet() {
     const ce = $("cChg"); ce.textContent = (chg >= 0 ? "+" : "") + chg.toFixed(2) + "%";
     ce.className = "cchg " + (chg >= 0 ? "up" : "down");
   }
-  if (q.as_of) $("cFresh").textContent = freshnessText(q.as_of);
+  if (q.as_of) $("cFresh").textContent = freshnessText(q.as_of, q.source);
   if (currentCandles.length && candle) {
     const last = currentCandles[currentCandles.length - 1];
     last.high = Math.max(last.high, q.price); last.low = Math.min(last.low, q.price); last.close = q.price;

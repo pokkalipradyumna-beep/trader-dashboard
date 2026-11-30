@@ -564,5 +564,111 @@ def _run_test(symbols):
     return report
 
 
+# ---------------------------------------------------------------------------
+# Data-source router: Upstox PRIMARY, Yahoo fallback.
+# These functions return data in the SAME shape engine/server already use, or
+# None on ANY problem (missing token, unmapped symbol, unsupported interval,
+# rate limit, network) so the caller silently falls back to Yahoo. They never
+# raise — the worst case is exactly today's Yahoo behaviour, so nothing breaks.
+# ---------------------------------------------------------------------------
+# interval -> (upstox unit, upstox interval, kind). kind "d" = date-string bars
+# (daily/weekly/monthly), "i" = epoch-second bars (intraday). Intervals not here
+# (5d, 3mo, 90m) return None -> Yahoo.
+_IV_MAP = {
+    "1d": ("days", 1, "d"), "1wk": ("weeks", 1, "d"), "1mo": ("months", 1, "d"),
+    "1m": ("minutes", 1, "i"), "2m": ("minutes", 2, "i"), "3m": ("minutes", 3, "i"),
+    "5m": ("minutes", 5, "i"), "15m": ("minutes", 15, "i"), "30m": ("minutes", 30, "i"),
+    "60m": ("hours", 1, "i"), "1h": ("hours", 1, "i"),
+}
+_RNG_DAYS = {"1d": 2, "5d": 7, "1mo": 33, "3mo": 95, "6mo": 190, "1y": 370,
+             "2y": 740, "5y": 1835, "10y": 3665, "ytd": 370, "max": 3665}
+
+
+def _clean_ohlc(b):
+    o, h, l, c = b.get("open"), b.get("high"), b.get("low"), b.get("close")
+    if None in (o, h, l, c):
+        return False
+    try:
+        return min(o, h, l, c) > 0 and h >= l
+    except TypeError:
+        return False
+
+
+def router_candles(symbol, interval, rng):
+    """Upstox candles in engine/server bar shape, or None to fall back to Yahoo."""
+    if not token_present():
+        return None
+    m = _IV_MAP.get(interval)
+    if not m:
+        return None
+    unit, upiv, kind = m
+    key, _src = resolve_key(symbol)
+    if not key:
+        return None
+    try:
+        today = _now_ist().date()
+        if kind == "i":
+            win = min(_RNG_DAYS.get(rng, 7), 30 if (unit == "minutes" and upiv <= 15) else 90)
+            frm = (today - _dt.timedelta(days=win)).isoformat()
+            bars = historical(key, unit, upiv, today.isoformat(), frm)
+            try:  # append today's in-progress session for a live-feeling chart
+                intr = intraday(key, unit, upiv)
+                seen = set(b["epoch"] for b in bars)
+                bars = bars + [b for b in intr if b["epoch"] not in seen]
+                bars.sort(key=lambda b: b["epoch"] or 0)
+            except UpstoxError:
+                pass
+        else:
+            win = _RNG_DAYS.get(rng, 740)
+            frm = (today - _dt.timedelta(days=win)).isoformat()
+            bars = historical(key, unit, upiv, today.isoformat(), frm)
+        if not bars:
+            return None
+        out = []
+        for b in bars:
+            if not _clean_ohlc(b):
+                continue
+            t = b["epoch"] if kind == "i" else (b["t"] or "")[:10]
+            if not t:
+                continue
+            out.append({"time": t, "open": b["open"], "high": b["high"],
+                        "low": b["low"], "close": b["close"], "volume": b["volume"] or 0})
+        if not out:
+            return None
+        last = bars[-1]
+        as_of = last["epoch"] if (last and last.get("epoch")) else int(time.time())
+        return {"currency": "INR", "price": out[-1]["close"], "as_of": as_of,
+                "bars": out, "interval": interval, "intraday": kind == "i", "source": "upstox"}
+    except UpstoxError:
+        return None
+    except Exception:  # noqa: BLE001 — never break the caller; fall back to Yahoo
+        return None
+
+
+def router_quote(symbol):
+    """Upstox latest quote (LTP + prev close + exchange time), or None -> Yahoo."""
+    if not token_present():
+        return None
+    key, _src = resolve_key(symbol)
+    if not key:
+        return None
+    try:
+        fq = full_quote([key])
+        q = None
+        for v in fq.values():
+            if isinstance(v, dict) and v.get("instrument_token") == key:
+                q = v
+                break
+        if not q or q.get("last_price") is None:
+            return None
+        ltt = _parse_ts(q.get("last_trade_time")) or _parse_ts(q.get("timestamp"))
+        return {"price": q.get("last_price"), "prev_close": q.get("prev_close_price"),
+                "as_of": int(ltt.timestamp()) if ltt else None, "source": "upstox"}
+    except UpstoxError:
+        return None
+    except Exception:  # noqa: BLE001
+        return None
+
+
 if __name__ == "__main__":
     print(json.dumps(connection_test(), indent=2, default=str))

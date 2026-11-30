@@ -1457,3 +1457,25 @@ body.chart-fs-on .chartcard.chart-fs .trade-head{display:none}
 .cls-cond.met .cls-tick{background:rgba(16,185,129,.16);color:#5fd0a8}
 .cls-cond.unmet .cls-tick{background:rgba(239,68,68,.14);color:#f08b8b}
 .cls-cond.met .cls-cl{color:var(--txt)} .cls-cond.unmet .cls-cl{color:var(--dim)}
+
+/* ============================================================================
+   Mobile hardening (defensive) — guarantees no horizontal scroll down to 320px
+   and keeps the newest components readable on the smallest phones. Additive;
+   does not alter the existing desktop/tablet layouts.
+   ========================================================================= */
+html, body { max-width: 100%; overflow-x: hidden; }
+.hp-card { overflow-x: auto; -webkit-overflow-scrolling: touch; }
+.freshbar { flex-wrap: wrap; }
+@media (max-width: 400px) {
+  #homeStats.statrow { grid-template-columns: repeat(2, 1fr); }
+  .mkt-overview { grid-template-columns: 1fr 1fr; }
+  .pp-grid { grid-template-columns: 1fr 1fr; }
+  .freshbar .fb-link { margin-left: 0; width: 100%; text-align: left; }
+  .cls-badges { gap: 4px; }
+  .hp-overall { padding: 13px 14px; }
+  .hp-ov-t { font-size: 16px; }
+}
+@media (max-width: 340px) {
+  #homeStats .statcard .st-v { font-size: 19px; }
+  .sec-h { font-size: 12px; }
+}
