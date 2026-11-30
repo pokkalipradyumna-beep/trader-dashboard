@@ -958,6 +958,20 @@ class Handler(BaseHTTPRequestHandler):
             if u.path == "/api/holdings":
                 self._send(200, json.dumps(holdings.compute_all()))
                 return
+            if u.path == "/api/upstox/test":
+                # Phase-1 Upstox connection test. Runs SERVER-SIDE so the token
+                # (UPSTOX_ANALYTICS_TOKEN) never reaches the browser. Optionally
+                # gated: if INVESTOR_ADMIN_KEY is set, ?key= must match. When it
+                # is not set, the test still runs (fixed 5 instruments, short
+                # cooldown) so it can be verified right after deploy.
+                import upstox
+                admin = os.environ.get("INVESTOR_ADMIN_KEY", "").strip()
+                if admin and (qs.get("key") or [""])[0] != admin:
+                    self._send(403, json.dumps({"error": "forbidden",
+                                                "message": "Admin key required."}))
+                    return
+                self._send(200, json.dumps(upstox.connection_test(), default=str))
+                return
             # static files
             rel = u.path.lstrip("/") or "index.html"
             fp = os.path.normpath(os.path.join(WEB, rel))
@@ -973,5 +987,5 @@ class Handler(BaseHTTPRequestHandler):
 
 
 if __name__ == "__main__":
-    print("Trader Dashboard listening on %s:%d" % (HOST, PORT), flush=True)
+    print("INVESTOR (Investor Intelligence System) listening on %s:%d" % (HOST, PORT), flush=True)
     ThreadingHTTPServer((HOST, PORT), Handler).serve_forever()

@@ -62,7 +62,7 @@ const PAGE_TITLES = { home: "Markets", dashboard: "Portfolio", search: "Search",
 function showPage(name) {
   document.querySelectorAll(".page").forEach((p) => p.classList.toggle("active", p.id === "page-" + name));
   document.querySelectorAll(".navlink,.side-link").forEach((b) => b.classList.toggle("active", b.dataset.page === name));
-  document.title = (name === "search" && currentSym) ? currentSym.replace(".NS", "") + " · Trader"
+  document.title = (name === "search" && currentSym) ? currentSym.replace(".NS", "") + " · INVESTOR"
     : (PAGE_TITLES[name] ? PAGE_TITLES[name] + " · Trader" : "Trader");
   if (name === "search" && !chartReady) initChart();
   if (name === "home") { loadHome(); loadCommoditiesHome(); loadHomeOutlook(); loadHomeMulti(); }
@@ -1216,7 +1216,7 @@ function nseStatus() {
 function renderChart(d) {
   drawCandles(d.candles, { markers: d.markers || [], intraday: false });
   $("cSym").textContent = d.symbol.replace(".NS", "");
-  document.title = d.symbol.replace(".NS", "") + " · Trader";
+  document.title = d.symbol.replace(".NS", "") + " · INVESTOR";
   const nm = $("cName"); if (nm) nm.textContent = (d.quality && d.quality.name) || "";
   const ex = $("cExch"); if (ex) ex.textContent = /\.NS$/i.test(d.symbol) ? "NSE" : /\.BO$/i.test(d.symbol) ? "BSE" : "";
   $("cPrice").textContent = d.price != null ? "₹" + fmt(d.price) : "";
@@ -3070,7 +3070,7 @@ function importBackupFile(file) {
     let payload;
     try { payload = JSON.parse(reader.result); } catch (e) { showToast("That file isn't valid JSON", "err"); return; }
     const data = payload && payload.data;
-    if (!data || typeof data !== "object" || Array.isArray(data)) { showToast("Not a Trader Dashboard backup", "err"); return; }
+    if (!data || typeof data !== "object" || Array.isArray(data)) { showToast("Not an INVESTOR backup", "err"); return; }
     const keys = Object.keys(data).filter((k) => BACKUP_KEYS.includes(k));
     const journal = Array.isArray(payload.journal) ? payload.journal : [];
     if (!keys.length && !journal.length) { showToast("Backup has no recognised data", "err"); return; }
