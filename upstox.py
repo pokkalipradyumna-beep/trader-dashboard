@@ -123,6 +123,7 @@ def _request(path, params=None, timeout=25):
     req = urllib.request.Request(url, headers={
         "Authorization": "Bearer " + _token(),
         "Accept": "application/json",
+        "User-Agent": UA,
     })
     try:
         with urllib.request.urlopen(req, timeout=timeout, context=_SSL_CTX) as resp:
@@ -141,18 +142,26 @@ def _request(path, params=None, timeout=25):
 def _from_http(e):
     http = e.code
     try:
-        payload = json.loads(e.read().decode("utf-8"))
+        raw = e.read().decode("utf-8", "replace")
+    except Exception:  # noqa: BLE001
+        raw = ""
+    try:
+        payload = json.loads(raw)
     except Exception:  # noqa: BLE001
         payload = None
     if isinstance(payload, dict) and payload.get("errors"):
         return _from_envelope(payload, http=http)
     if http == 401:
         return UpstoxError("unauthorized",
-                           "Upstox rejected the token (401). The access/analytics "
-                           "token is missing, wrong, or expired.", http=401)
+                           "Upstox rejected the token (401). The token is missing, wrong, or expired.", http=401)
     if http == 429:
         return UpstoxError("rate_limited", "Upstox rate limit hit (429).", http=429)
-    return UpstoxError("http_%d" % http, "Upstox returned HTTP %d." % http, http=http)
+    # Surface a scrubbed snippet of the raw body so a non-envelope error (e.g. a
+    # gateway/geo block, or an entitlement message) can be diagnosed. The token is
+    # never in the response body; _scrub is a belt-and-suspenders guard.
+    snippet = _scrub(raw).strip().replace("\n", " ")[:180]
+    msg = ("Upstox returned HTTP %d." % http) + (" Body: " + snippet if snippet else " (empty body)")
+    return UpstoxError("http_%d" % http, msg, http=http)
 
 
 def _from_envelope(body, http=None):
