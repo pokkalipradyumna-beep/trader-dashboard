@@ -1431,3 +1431,29 @@ body.chart-fs-on .chartcard.chart-fs .trade-head{display:none}
 .hp-hist-row:first-child{border-top:0}
 .hp-foot{font-size:11px;color:var(--faint);line-height:1.6;margin-top:10px;padding:0 2px}
 @media(max-width:640px){.hp-ov-meta{text-align:left}.hp-src-k{min-width:0}.hp-hist-row{grid-template-columns:1fr auto}}
+
+/* ============================================================================
+   Recommendation transparency block (individual stock page)
+   ========================================================================= */
+.cls-block{border-left:3px solid var(--accent)}
+.cls-badges{display:flex;align-items:center;flex-wrap:wrap;gap:6px;margin:8px 0 12px}
+.cls-bk{font-size:10px;font-weight:700;letter-spacing:.03em;text-transform:uppercase;color:var(--faint);margin-left:6px}
+.cls-badges .cls-bk:first-child{margin-left:0}
+.cls-h{font-size:13px;font-weight:800;color:var(--txt);margin-top:4px}
+.cls-reason{font-size:12.5px;line-height:1.55;color:var(--dim);margin:7px 0}
+.cls-reason b{color:var(--txt)}
+.cls-reason.ok{color:#5fd0a8}
+.cls-sub{font-size:10.5px;font-weight:700;letter-spacing:.03em;text-transform:uppercase;color:var(--faint);margin:12px 0 5px}
+.cls-sub.good{color:#5fd0a8} .cls-sub.bad{color:#f08b8b}
+.cls-list{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:4px}
+.cls-list li{font-size:12.5px;color:var(--dim);padding-left:18px;position:relative;line-height:1.45}
+.cls-list.good li::before{content:"✓";position:absolute;left:0;color:#5fd0a8;font-weight:800}
+.cls-list.bad li::before{content:"✗";position:absolute;left:0;color:#f08b8b;font-weight:800}
+.cls-next{font-size:12.5px;line-height:1.55;color:var(--dim);margin-top:12px;padding:10px 12px;background:var(--surface2);border-radius:9px}
+.cls-next b{color:var(--txt)}
+.cls-conds{display:flex;flex-direction:column;gap:6px;margin-top:2px}
+.cls-cond{display:flex;align-items:flex-start;gap:9px;font-size:12.5px}
+.cls-tick{flex:none;width:18px;height:18px;border-radius:5px;display:grid;place-items:center;font-size:11px;font-weight:800}
+.cls-cond.met .cls-tick{background:rgba(16,185,129,.16);color:#5fd0a8}
+.cls-cond.unmet .cls-tick{background:rgba(239,68,68,.14);color:#f08b8b}
+.cls-cond.met .cls-cl{color:var(--txt)} .cls-cond.unmet .cls-cl{color:var(--dim)}

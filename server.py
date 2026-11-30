@@ -74,6 +74,101 @@ def _quality_status(q):
     return "FAILED" if q.get("quality") == "FAIL" else "PASSED"
 
 
+def _classification_rationale(verdict, s9, s21, conf, q):
+    """Explain the CURRENT classification from the ACTUAL engine conditions.
+    Pure display logic over existing outputs — it mirrors engine._weekly_signal
+    exactly and introduces no new thresholds and no recalculation. This is the
+    single source of the explanation (served on /api/stock) so every page agrees.
+
+    Key distinction the UI must make clear: a fresh weekly 9/21 *crossover* (the
+    entry trigger) is NOT the same as 9/21 merely being *above* (alignment)."""
+    tech = _tech_signal(verdict)
+    qs = _quality_status(q)
+    final = _category(verdict, q)[0] if verdict else "WAIT"
+
+    has = bool(s9)
+    fresh_bull = bool(s9 and s9.get("fresh_bull"))
+    fresh_bear = bool(s9 and s9.get("fresh_bear"))
+    s9_above = bool(s9 and s9.get("regime") == "above")
+    s21_above = bool(s21 and s21.get("regime") == "above")
+    q_passed = qs == "PASSED"
+    q_rated = qs != "NOT RATED"
+
+    votes = (conf or {}).get("votes") or []
+    def _vote(name):
+        return next((v.get("bull") for v in votes if v.get("name") == name), None)
+    rsi_bull, macd_bull = _vote("RSI"), _vote("MACD")
+
+    # The gates, strongest first. A quality-qualified STRONG BUY needs the first
+    # three met AND quality passed.
+    conditions = [
+        {"label": "Fresh weekly 9/21 golden cross (this completed week)", "met": fresh_bull,
+         "detail": "A NEW 9/21 crossover on the last completed weekly candle — the entry trigger. Being 'above' is not enough."},
+        {"label": "Long-term 21/50 trend up", "met": s21_above,
+         "detail": "21-week EMA above the 50-week EMA."},
+        {"label": "Short-term 9/21 trend up (alignment)", "met": s9_above,
+         "detail": "9-week EMA above the 21-week EMA."},
+        {"label": "Quality gates passed", "met": q_passed,
+         "detail": "Fundamental quality check" + ("." if q_rated else " — NOT RATED (outside the curated universe).")},
+    ]
+
+    supporting = []
+    if s9_above:
+        supporting.append("Bullish 9/21 alignment (9-week EMA above 21-week)")
+    if s21_above:
+        supporting.append("Long-term 21/50 trend up")
+    if macd_bull:
+        supporting.append("MACD bullish")
+    if rsi_bull:
+        supporting.append("RSI above 50 (positive momentum)")
+    if conf and conf.get("side") == "bullish" and conf.get("total"):
+        supporting.append("%d of %d indicators aligned bullish" % (conf.get("bull"), conf.get("total")))
+
+    preventing = []
+    if not has:
+        preventing.append("Not enough completed weekly data")
+    else:
+        if not fresh_bull:
+            preventing.append("No fresh weekly 9/21 crossover (alignment is not a new entry trigger)")
+        if not s21_above:
+            preventing.append("Long-term 21/50 trend not up")
+        if not q_passed:
+            preventing.append("Quality gates not passed" + ("" if q_rated else " (not rated)"))
+
+    if not has:
+        reason = "Not enough completed weekly data to form a signal — INSUFFICIENT DATA."
+        to_next = "More weekly price history is needed before any classification."
+    elif fresh_bear:
+        reason = "A fresh weekly 9/21 death cross on the last completed week — SELL (exit signal)."
+        to_next = "A fresh 9/21 golden cross would be needed to form a buy setup."
+    elif fresh_bull and s21_above and q_passed:
+        reason = "Fresh weekly 9/21 golden cross inside a 21/50 uptrend, and quality passed — STRONG BUY."
+        to_next = "This is already the strongest classification."
+    elif fresh_bull and s21_above and not q_passed:
+        reason = ("Technically STRONG BUY (fresh 9/21 cross + 21/50 uptrend), but quality is %s — shown as a "
+                  "TECHNICAL opportunity, not a quality-qualified STRONG BUY." % qs)
+        to_next = "Passing the fundamental quality gates would make it a quality-qualified STRONG BUY."
+    elif fresh_bull and not s21_above:
+        reason = "Fresh weekly 9/21 cross, but the long-term 21/50 trend is still down — BUY (caution), not STRONG BUY."
+        to_next = "The 21/50 long-term trend turning up (with quality passing) would make it STRONG BUY."
+    elif s9_above:
+        reason = ("In a 9/21 uptrend (9-week above 21-week), but there is NO fresh crossover this week. This is "
+                  "bullish ALIGNMENT, not a new entry trigger — the weekly method classifies it HOLD. RSI and "
+                  "MACD confirm momentum but do not create a buy signal on their own.")
+        to_next = ("A FRESH weekly 9/21 golden cross on a completed weekly candle would trigger BUY — and STRONG "
+                   "BUY if the 21/50 stays up and quality passes. Existing alignment alone does not qualify; the "
+                   "cross must be new.")
+    else:
+        reason = "The 9/21 is below (short-term downtrend) — WAIT, no buy trigger yet."
+        to_next = "A fresh 9/21 golden cross is needed to form any buy setup."
+
+    return {"tech_signal": tech, "quality_status": qs, "final_recommendation": final,
+            "reason": reason, "to_next": to_next, "supporting": supporting,
+            "preventing_strong_buy": preventing, "conditions": conditions,
+            "is_strong_buy": (tech == "STRONG BUY" and q_passed),
+            "is_tech_strong_buy": (tech == "STRONG BUY")}
+
+
 def _scan_row(sym, f):
     """Full rich row (used by /api/scanner and /api/scan): price, signal, quality,
     valuation, confluence, weekly change + sparkline."""
@@ -905,6 +1000,12 @@ class Handler(BaseHTTPRequestHandler):
                 # the homepage never disagree on signal/quality (engine untouched).
                 d["tech_signal"] = _tech_signal(d.get("verdict"))
                 d["quality_status"] = _quality_status(d["quality"])
+                # Final (quality-qualified) recommendation + full classification
+                # rationale (why this class, what would change it) — same source
+                # of truth as the homepage/scanner classifications.
+                d["final_recommendation"] = _category(d["verdict"], d["quality"])[0] if d.get("verdict") else "WAIT"
+                d["rationale"] = _classification_rationale(d.get("verdict"), d.get("signal_9_21"),
+                                                           d.get("signal_21_50"), d.get("confluence"), d["quality"])
                 f = (quality._load().get("companies") or {}).get(sym.upper())
                 d["valuation"] = (valuation.value(f, d["price"]) if f
                                   else {"applicable": False, "note": "No fundamentals on file."})

@@ -1423,6 +1423,36 @@ function confluenceBlock(c) {
      <div class="conf-votes">${chips}</div>
      <div class="note"><b>Underlined</b> = your method core (weekly 9/21 &amp; 21/50); RSI &amp; MACD are confirmation.</div></div>`;
 }
+// Recommendation transparency: renders the backend rationale (d.rationale) — the
+// exact conditions behind the classification, a "Why not STRONG BUY?" breakdown,
+// and what would need to change for the next stronger class. All generated from
+// the real engine conditions on the server; this only displays them.
+function classificationBlock(d) {
+  const r = d.rationale;
+  if (!r) return "";
+  const li = (arr, cls) => `<ul class="cls-list ${cls}">${arr.map((x) => `<li>${_esc(x)}</li>`).join("")}</ul>`;
+  const conds = `<div class="cls-conds">${r.conditions.map((c) =>
+    `<div class="cls-cond ${c.met ? "met" : "unmet"}" title="${_esc(c.detail || "")}"><span class="cls-tick">${c.met ? "✓" : "✗"}</span><span class="cls-cl">${_esc(c.label)}</span></div>`).join("")}</div>`;
+  const whyNot = `
+    <div class="cls-h">Why not STRONG BUY?</div>
+    <div class="cls-reason">${_esc(r.reason)}</div>
+    ${r.preventing_strong_buy.length ? `<div class="cls-sub bad">Preventing a STRONG BUY</div>${li(r.preventing_strong_buy, "bad")}` : ""}
+    ${r.supporting.length ? `<div class="cls-sub good">What's supporting it</div>${li(r.supporting, "good")}` : ""}
+    <div class="cls-next"><b>To reach the next level:</b> ${_esc(r.to_next)}</div>`;
+  return `<div class="block cls-block">
+    <h3>Recommendation transparency</h3>
+    <div class="cls-badges">
+      <span class="cls-bk">Technical</span>${techBadge(r.tech_signal)}
+      <span class="cls-bk">Quality</span>${qualBadge(r.quality_status)}
+      <span class="cls-bk">Final</span><span class="badge ${CAT_BADGE[r.final_recommendation] || "WAIT"}">${r.final_recommendation}</span>
+    </div>
+    ${r.is_strong_buy ? `<div class="cls-reason ok">${_esc(r.reason)}</div>` : whyNot}
+    <div class="cls-sub">Required conditions for STRONG BUY</div>
+    ${conds}
+    <div class="note">The weekly method sets the signal from the 9/21 &amp; 21/50 crossovers on <b>completed</b> weekly candles. RSI &amp; MACD are confirmation only — they never create a buy signal on their own.</div>
+  </div>`;
+}
+
 /* ---------- Smart analysis (Phase A): plain-English explanation + trading perspectives ---------- */
 // All of this READS the existing engine output + separate daily/intraday candles.
 // It never changes the weekly 9/21·21/50 signal, the completed-candle rule, or any
@@ -1630,7 +1660,9 @@ function renderDetail(d) {
         <div class="subtitle">Long-term 21 / 50 (trend)</div>${regimeLine(d.signal_21_50)}
         ${rsiHtml}${macdHtml}</div>
       <div class="block"><h3>Confluence &amp; momentum</h3>${statusStrip(d.signal_9_21, d.signal_21_50)}${confluenceBlock(d.confluence)}</div>
-    </div></section>
+    </div>
+    ${classificationBlock(d)}
+    </section>
     <section class="d-sec d-sec-feature" id="d-outlook"><h2 class="d-h"><span class="d-num">★</span>Predictive outlook <span class="d-tag">evidence-based · not a probability</span></h2>
       <div id="outlookBox"><div class="scanhint"><span class="spinner"></span>Building predictive outlook…</div></div></section>
     <section class="d-sec d-sec-feature" id="d-multi"><h2 class="d-h"><span class="d-num">⊞</span>Multi-indicator analysis <span class="d-tag">many indicators · independent engine</span></h2>
