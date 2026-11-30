@@ -58,7 +58,7 @@ function renderState(el, o, retryFn) {
 let chart, candle, vol, l9, l21, l50, markersPrim, chartReady = false;
 let currentSym = null, currentTf = getSettings().defaultTf, lastCandle = null, emaAt = {}, lastStockData = null;
 const lastv = (a) => (a && a.length ? a[a.length - 1].value : null);
-const PAGE_TITLES = { home: "Markets", dashboard: "Portfolio", search: "Search", watchlist: "Watchlist", screeners: "Screener", alerts: "Alerts", reports: "Reports", journal: "Journal", compare: "Compare", settings: "Settings", coverage: "Coverage" };
+const PAGE_TITLES = { home: "Markets", dashboard: "Portfolio", search: "Search", watchlist: "Watchlist", screeners: "Screener", alerts: "Alerts", reports: "Reports", journal: "Journal", compare: "Compare", settings: "Settings", coverage: "Coverage", health: "System Health" };
 function showPage(name) {
   document.querySelectorAll(".page").forEach((p) => p.classList.toggle("active", p.id === "page-" + name));
   document.querySelectorAll(".navlink,.side-link").forEach((b) => b.classList.toggle("active", b.dataset.page === name));
@@ -75,6 +75,7 @@ function showPage(name) {
   if (name === "compare") loadCompare();
   if (name === "settings") renderSettingsPage();
   if (name === "coverage") renderCoveragePage();
+  if (name === "health") renderHealthPage();
   if (name === "commodities") loadCommoditiesPage();
   if (name === "search" && chartReady && chart) setTimeout(fitChart, 30);
 }
@@ -2789,11 +2790,131 @@ function renderMarketSide() {
     const ma = document.getElementById("mkAllAlerts"); if (ma) ma.addEventListener("click", () => showPage("alerts"));
   }
 }
+/* ===== System freshness & health (always-on) — reads the SAME committed health
+   record the pipeline writes (/api/system/health). One source of truth, no
+   recalculation. Never lets an old recommendation look like a new signal. ===== */
+let _healthCache = null, _healthAt = 0;
+async function getHealth(force) {
+  if (!force && _healthCache && (Date.now() - _healthAt) < 60000) return _healthCache;
+  const h = await (await fetch("/api/system/health", { cache: "no-store" })).json();
+  _healthCache = h; _healthAt = Date.now();
+  return h;
+}
+function agoText(iso) {
+  if (!iso) return "never";
+  const m = Math.round((Date.now() - new Date(iso)) / 60000);
+  if (m < 1) return "just now";
+  if (m < 60) return m + "m ago";
+  if (m < 1440) return Math.round(m / 60) + "h ago";
+  return Math.round(m / 1440) + "d ago";
+}
+// Next scheduled pipeline run from the committed cron (UTC): daily 12:30 Mon-Fri,
+// weekly 04:00 Sun. Returns the soonest upcoming run as IST text.
+function nextScheduledRun() {
+  const now = new Date(); const cands = [];
+  for (let i = 0; i <= 8; i++) {
+    const d = new Date(now); d.setUTCDate(now.getUTCDate() + i);
+    const dow = d.getUTCDay();
+    if (dow >= 1 && dow <= 5) { const r = new Date(d); r.setUTCHours(12, 30, 0, 0); if (r > now) cands.push(r); }
+    if (dow === 0) { const r = new Date(d); r.setUTCHours(4, 0, 0, 0); if (r > now) cands.push(r); }
+  }
+  cands.sort((a, b) => a - b); return cands[0] || null;
+}
+function nextRunText() {
+  const r = nextScheduledRun(); if (!r) return "—";
+  const ist = new Date(r.getTime() + 330 * 60000);
+  const days = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
+  const hh = String(ist.getUTCHours()).padStart(2, "0") + ":" + String(ist.getUTCMinutes()).padStart(2, "0");
+  const today = new Date(Date.now() + 330 * 60000).toISOString().slice(0, 10);
+  const same = ist.toISOString().slice(0, 10) === today;
+  return (same ? "today" : days[ist.getUTCDay()]) + " " + hh + " IST";
+}
+// Honest freshness verdict. The daily job runs Mon-Fri, so the longest NORMAL
+// gap (Fri->Mon) is ~72h; >80h flags a genuinely missed run, not a weekend.
+// Current age in hours from an ISO timestamp (NOT the stored age_hours, which is
+// frozen at the pipeline's write time and would never reflect real staleness).
+function ageHoursNow(iso) { return iso ? (Date.now() - new Date(iso)) / 3600000 : null; }
+function freshnessVerdict(h) {
+  if (!h || h.generated === false) return { level: "none", msg: "No pipeline run recorded yet." };
+  const rec = ((h.freshness || {}).recommend) || {};
+  const age = ageHoursNow(rec.generated_at);
+  if (h.overall === "FAILED") return { level: "bad", msg: "Last pipeline run FAILED — showing the last good data (" + agoText(h.generated_at) + ")." };
+  if (age == null || age > 80) return { level: "stale", msg: "Recommendations may be STALE — last updated " + (rec.generated_at ? agoText(rec.generated_at) : "unknown") + "." };
+  if (h.overall === "DEGRADED") return { level: "warn", msg: "Some jobs failed last run (degraded) — core recommendations updated " + agoText(rec.generated_at) + "." };
+  return { level: "ok", msg: "Intelligence updated " + agoText(rec.generated_at) + "." };
+}
+async function renderHomeFreshness() {
+  const box = $("homeFreshness");
+  if (!box) return;
+  let h;
+  try { h = await getHealth(); } catch (e) { return; }
+  const v = freshnessVerdict(h);
+  box.className = "freshbar " + v.level;
+  box.innerHTML = `<span class="fb-dot"></span><span class="fb-msg">${v.msg}</span>
+    <span class="fb-sep">·</span><span class="fb-meta">next update ${nextRunText()}</span>
+    <button class="fb-link" data-page="health" type="button">System Health →</button>`;
+}
+async function renderHealthPage() {
+  const box = $("healthBody");
+  if (!box) return;
+  box.innerHTML = `<div class="scanhint"><span class="spinner"></span>Loading system status…</div>`;
+  let h;
+  try { h = await getHealth(true); }
+  catch (e) { renderState(box, { icon: "📡", title: "Can't load status", msg: "Couldn't reach the health endpoint.", retry: true }, renderHealthPage); return; }
+  if (!h || h.generated === false) {
+    box.innerHTML = `<div class="statebox"><div class="sb-ic">🗓️</div><div class="sb-t">No pipeline run recorded yet</div><div class="sb-m">INVESTOR's engine is scheduled on GitHub Actions (free). It runs after NSE close and will populate this page automatically.</div></div>`;
+    return;
+  }
+  const OVR = { OK: ["ok", "Operational"], DEGRADED: ["warn", "Degraded — some jobs failed"], FAILED: ["bad", "Failed"] };
+  const ov = OVR[h.overall] || ["muted", h.overall || "—"];
+  const v = freshnessVerdict(h);
+  const JOBS = [["data", "Data coverage"], ["regime", "Market regime"], ["optimize", "Optimisation"], ["recommend", "Recommendations"], ["news", "News intelligence"], ["outlook", "Predictive outlook"], ["multisignal", "Multi-indicator"], ["commodities", "Commodities"], ["outcomes", "Outcomes"]];
+  const jobRows = JOBS.map(([k, l]) => {
+    const j = (h.jobs || {})[k];
+    if (!j) return `<tr><td>${l}</td><td><span class="hp-badge muted">not run</span></td><td class="hp-dim">—</td><td class="hp-dim">—</td></tr>`;
+    const sc = j.last_status === "SUCCESS" ? "ok" : j.last_status === "SKIPPED" ? "warn" : "bad";
+    return `<tr><td>${l}</td><td><span class="hp-badge ${sc}">${j.last_status}</span></td>
+      <td class="hp-dim">${agoText(j.last_run)}${j.last_duration_s != null ? " · " + Math.round(j.last_duration_s) + "s" : ""}</td>
+      <td class="hp-dim">✓${j.success_count || 0} / ✗${j.fail_count || 0}${j.last_error ? ` · <span class="hp-err">${_esc(j.last_error)}</span>` : ""}</td></tr>`;
+  }).join("");
+  const fr = h.freshness || {};
+  const frRows = Object.entries(fr).map(([k, val]) => {
+    const a = ageHoursNow(val.generated_at);
+    const stale = a != null && a > 80;
+    const disp = a == null ? "—" : (a < 48 ? Math.round(a) + "h" : Math.round(a / 24) + "d");
+    return `<span class="hp-chip ${stale ? "stale" : "ok"}">${k}: ${disp}${stale ? " ⚠" : ""}</span>`;
+  }).join("");
+  const sch = h.schedule || {}, inf = h.infra || {};
+  const sources = `
+    <div class="hp-src"><span class="hp-src-k">Market data (primary)</span><span class="hp-badge ok">Yahoo Finance</span><span class="hp-dim">delayed ~15 min · live quotes + candles</span></div>
+    <div class="hp-src"><span class="hp-src-k">Upstox integration</span><span class="hp-badge muted">configured</span><span class="hp-dim">REST V3 ready — not yet the runtime source</span></div>
+    <div class="hp-src"><span class="hp-src-k">Live tick stream</span><span class="hp-badge muted">off</span><span class="hp-dim">needs a persistent worker (opt-in, not enabled)</span></div>
+    <div class="hp-src"><span class="hp-src-k">Broker / orders</span><span class="hp-badge ok">Paper</span><span class="hp-dim">live order placement disabled</span></div>`;
+  const hist = (h.history || []).slice(-6).reverse().map((r) => {
+    const f = (r.results || []).filter((x) => x.status !== "SUCCESS").length;
+    return `<div class="hp-hist-row"><span class="hp-dim">${agoText(r.finished_at)}</span><span>${_esc(r.mode)}</span><span class="${f ? "hp-err" : "hp-ok"}">${f ? f + " failed" : "all ok"}</span></div>`;
+  }).join("") || `<div class="hp-dim">No run history yet.</div>`;
+  box.innerHTML = `
+    <div class="hp-overall ${ov[0]}">
+      <div><div class="hp-ov-t">● ${ov[1]}</div><div class="hp-ov-s">${v.msg}</div></div>
+      <div class="hp-ov-meta"><div>Last run <b>${agoText(h.generated_at)}</b> (${_esc(h.last_mode || "—")})</div><div>Next <b>${nextRunText()}</b></div></div>
+    </div>
+    <div class="sec-h"><span>Scheduled jobs</span><span class="sec-desc">Runs independently on ${_esc(inf.scheduler || "GitHub Actions")} — no Claude, no local machine needed.</span></div>
+    <div class="hp-card"><table class="hp-table"><thead><tr><th>Job</th><th>Status</th><th>Last run</th><th>History</th></tr></thead><tbody>${jobRows}</tbody></table></div>
+    <div class="sec-h"><span>Data sources &amp; broker</span></div>
+    <div class="hp-card">${sources}</div>
+    <div class="sec-h"><span>Output freshness</span></div>
+    <div class="hp-card"><div class="hp-chips">${frRows}</div><div class="hp-note">The daily job runs Mon–Fri after NSE close; the weekly strategy only after a completed weekly candle. Ages over ~80h flag a missed run, not a normal weekend gap.</div></div>
+    <div class="sec-h"><span>Recent runs</span></div>
+    <div class="hp-card">${hist}</div>
+    <div class="hp-foot">Schedule (UTC): daily ${_esc(sch.daily_utc || "—")} · weekly ${_esc(sch.weekly_utc || "—")}. ${_esc(sch.timezone_note || "")}<br>Infra: ${_esc(inf.scheduler || "—")} · ${_esc(inf.cost || "—")} · paid services: ${_esc(inf.paid_services || "none")}. Manual run: GitHub → Actions → "TIS Pipeline" → Run workflow.</div>`;
+}
 async function loadSuggestions() {
   $("homeFilters").classList.add("hidden");
   $("homeCards").innerHTML =
     '<div class="scanhint"><span class="spinner"></span>Scanning your universe — live data, ~10–15s on a cold start…</div>' + skelCards(6);
-  // Profit Protection reads holdings independently of the universe scan.
+  // Freshness strip + Profit Protection read independently of the universe scan.
+  renderHomeFreshness();
   renderProfitProtection();
   try {
     const d = await (await fetch("/api/scanner")).json();
@@ -2892,6 +3013,7 @@ function loadAlerts() { if (typeof renderAlerts === "function") renderAlerts(); 
 function loadReports() { if (typeof renderReports === "function") renderReports(); }
 function loadHome() {
   if (getSettings().autoScan) { loadSuggestions(); return; }
+  renderHomeFreshness();
   renderProfitProtection();
   if (suggestions.length) {
     renderHomeStats(); renderFilters(); renderHomeCards();
@@ -2903,7 +3025,8 @@ function loadHome() {
   if (sb) sb.addEventListener("click", loadSuggestions);
 }
 $("refreshHome").addEventListener("click", () =>
-  withBtnLoading($("refreshHome"), "Refreshing…", loadSuggestions));
+  withBtnLoading($("refreshHome"), "Refreshing…", () => { _healthCache = null; return loadSuggestions(); }));
+(() => { const b = document.getElementById("refreshHealth"); if (b) b.addEventListener("click", () => withBtnLoading(b, "Refreshing…", () => { _healthCache = null; return renderHealthPage(); })); })();
 $("refreshWatch").addEventListener("click", () => withBtnLoading($("refreshWatch"), "Refreshing…", loadWatchlist));
 $("bellBtn").addEventListener("click", () => showPage("alerts"));
 $("addHoldBtn").addEventListener("click", () => { if (currentSym) addHolding(currentSym, $("cSym").textContent); });

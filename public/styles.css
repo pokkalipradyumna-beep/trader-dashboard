@@ -1381,3 +1381,53 @@ body.chart-fs-on .chartcard.chart-fs .trade-head{display:none}
   #homeStats.statrow{grid-template-columns:repeat(3,1fr)}
   .pp-grid{grid-template-columns:repeat(3,1fr)}
 }
+
+/* ============================================================================
+   Data-freshness strip (homepage) + System Health page. Honest status only.
+   ========================================================================= */
+.freshbar{display:flex;align-items:center;gap:9px;flex-wrap:wrap;padding:8px 14px;border-radius:var(--r-md);
+  border:1px solid var(--line);background:var(--surface);font-size:12.5px;margin-bottom:16px}
+.freshbar .fb-dot{width:8px;height:8px;border-radius:50%;flex:none;background:var(--wait)}
+.freshbar .fb-msg{font-weight:600;color:var(--txt)}
+.freshbar .fb-sep{color:var(--faint)}
+.freshbar .fb-meta{color:var(--dim)}
+.freshbar .fb-link{appearance:none;background:transparent;border:0;color:var(--accent);font:inherit;font-size:12px;font-weight:700;cursor:pointer;margin-left:auto}
+.freshbar .fb-link:hover{text-decoration:underline}
+.freshbar.ok .fb-dot{background:var(--buy);box-shadow:0 0 0 3px rgba(16,185,129,.16)}
+.freshbar.warn{border-color:rgba(245,158,11,.4)} .freshbar.warn .fb-dot{background:var(--warn)}
+.freshbar.stale,.freshbar.bad{border-color:rgba(239,68,68,.45);background:rgba(239,68,68,.06)}
+.freshbar.stale .fb-dot,.freshbar.bad .fb-dot{background:var(--sell)}
+.freshbar.stale .fb-msg,.freshbar.bad .fb-msg{color:#f3a3a3}
+.freshbar.none .fb-dot{background:var(--wait)}
+
+/* System Health page */
+.hp-overall{display:flex;align-items:center;justify-content:space-between;gap:16px;flex-wrap:wrap;
+  padding:16px 18px;border-radius:var(--r-lg);border:1px solid var(--line);background:var(--surface);margin-bottom:6px}
+.hp-overall.ok{border-color:rgba(16,185,129,.4)}
+.hp-overall.warn{border-color:rgba(245,158,11,.45)}
+.hp-overall.bad{border-color:rgba(239,68,68,.5);background:rgba(239,68,68,.06)}
+.hp-ov-t{font-size:18px;font-weight:800}
+.hp-overall.ok .hp-ov-t{color:var(--buy)} .hp-overall.warn .hp-ov-t{color:var(--warn)} .hp-overall.bad .hp-ov-t{color:var(--sell)}
+.hp-ov-s{font-size:12.5px;color:var(--dim);margin-top:3px}
+.hp-ov-meta{text-align:right;font-size:12px;color:var(--dim)} .hp-ov-meta b{color:var(--txt)}
+.hp-card{background:var(--surface);border:1px solid var(--line);border-radius:var(--r-md);padding:14px 16px;margin-bottom:6px}
+.hp-table{width:100%;border-collapse:collapse;font-size:12.5px}
+.hp-table th{text-align:left;font-size:10.5px;text-transform:uppercase;letter-spacing:.03em;color:var(--faint);font-weight:700;padding:0 10px 8px 0}
+.hp-table td{padding:8px 10px 8px 0;border-top:1px solid var(--line-soft);vertical-align:top}
+.hp-badge{display:inline-block;font-size:10px;font-weight:800;padding:2px 8px;border-radius:6px}
+.hp-badge.ok{background:rgba(16,185,129,.14);color:#5fd0a8}
+.hp-badge.warn{background:rgba(245,158,11,.14);color:#f0b86b}
+.hp-badge.bad{background:rgba(239,68,68,.14);color:#f08b8b}
+.hp-badge.muted{background:var(--surface2);color:var(--dim)}
+.hp-dim{color:var(--dim)} .hp-err{color:#f08b8b} .hp-ok{color:#5fd0a8}
+.hp-src{display:flex;align-items:center;gap:10px;flex-wrap:wrap;padding:7px 0;border-top:1px solid var(--line-soft)}
+.hp-src:first-child{border-top:0}
+.hp-src-k{font-size:12.5px;font-weight:700;color:var(--txt);min-width:160px}
+.hp-chips{display:flex;flex-wrap:wrap;gap:7px}
+.hp-chip{font-size:11px;font-weight:700;padding:3px 9px;border-radius:7px;background:var(--surface2);border:1px solid var(--line);color:var(--dim)}
+.hp-chip.stale{border-color:rgba(239,68,68,.45);color:#f08b8b}
+.hp-note{font-size:11px;color:var(--faint);line-height:1.5;margin-top:10px}
+.hp-hist-row{display:grid;grid-template-columns:120px 1fr auto;gap:10px;font-size:12px;padding:6px 0;border-top:1px solid var(--line-soft)}
+.hp-hist-row:first-child{border-top:0}
+.hp-foot{font-size:11px;color:var(--faint);line-height:1.6;margin-top:10px;padding:0 2px}
+@media(max-width:640px){.hp-ov-meta{text-align:left}.hp-src-k{min-width:0}.hp-hist-row{grid-template-columns:1fr auto}}
