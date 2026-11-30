@@ -63,7 +63,7 @@ function showPage(name) {
   document.querySelectorAll(".page").forEach((p) => p.classList.toggle("active", p.id === "page-" + name));
   document.querySelectorAll(".navlink,.side-link").forEach((b) => b.classList.toggle("active", b.dataset.page === name));
   document.title = (name === "search" && currentSym) ? currentSym.replace(".NS", "") + " · INVESTOR"
-    : (PAGE_TITLES[name] ? PAGE_TITLES[name] + " · Trader" : "Trader");
+    : (PAGE_TITLES[name] ? PAGE_TITLES[name] + " · INVESTOR" : "INVESTOR — Investor Intelligence System");
   if (name === "search" && !chartReady) initChart();
   if (name === "home") { loadHome(); loadCommoditiesHome(); loadHomeOutlook(); loadHomeMulti(); }
   if (name === "dashboard") loadHoldings();
@@ -80,6 +80,12 @@ function showPage(name) {
 }
 document.querySelectorAll(".navlink,.side-link").forEach((b) =>
   b.addEventListener("click", () => showPage(b.dataset.page)));
+// Delegated: any other [data-page] control (section links, dynamically-rendered
+// buttons like Section headers / "more in Screener") navigates on click.
+document.addEventListener("click", (e) => {
+  const b = e.target.closest("[data-page]");
+  if (b && !b.classList.contains("side-link") && !b.classList.contains("navlink")) showPage(b.dataset.page);
+});
 
 /* ---------- chart + configurable EMAs (R-4) ---------- */
 const EMA_COLORS = ["#eab308", "#3b82f6", "#f97316"];
@@ -2379,20 +2385,56 @@ function sortRows(rows) {
   return r; // "signal" keeps the server's rank order
 }
 const FILTER_ORDER = ["STRONG BUY", "BUY", "HOLD", "WAIT", "CHART-ONLY", "SELL"];
+// Short explanation keyed off the SEPARATED technical signal + quality status
+// (never the blended category) so it always matches the badges on the card.
 function whyText(x) {
-  const q = x.quality;
-  if (x.penny && !q) {
-    // chart-and-signal only: quality not rated (outside the curated fundamentals set)
-    if (x.category === "STRONG BUY" || x.category === "BUY") return "Buy cross on the chart — <b>quality not rated</b> (outside the curated quality universe).";
-    if (x.category === "SELL") return "<b>Exit signal</b> — 9/21 death cross. Quality not rated.";
-    return "No buy signal yet (9/21 below). <b>Quality not rated</b> — outside the curated quality universe.";
+  const t = x.tech_signal, qs = x.quality_status;
+  if (t === "STRONG BUY") {
+    if (qs === "PASSED") return "Fresh <b>9/21 buy cross</b> inside a <b>21/50 uptrend</b> — quality passed.";
+    if (qs === "FAILED") return "Fresh bullish weekly crossover, but <b>quality failed</b> — technical only.";
+    return "Fresh bullish weekly crossover in a longer-term uptrend. <b>Fundamental quality not confirmed.</b>";
   }
-  if (x.category === "STRONG BUY") return "Fresh <b>9/21 buy cross</b>, passes quality, and the <b>21/50 long-term trend is up</b>.";
-  if (x.category === "BUY") return "Buy cross with " + (q === "PASS" ? "solid" : "acceptable") + " quality.";
-  if (x.category === "CHART-ONLY") return "Has the buy cross but <b>fails quality</b> — avoid.";
-  if (x.category === "HOLD") return "Uptrend intact — hold if you own it, no fresh entry.";
-  if (x.category === "SELL") return "<b>Exit signal</b> — 9/21 death cross.";
-  return "No buy signal yet (9/21 below).";
+  if (t === "BUY") {
+    if (qs === "NOT RATED") return "Weekly <b>9/21 buy cross</b> — <b>quality not rated</b> (outside the curated universe).";
+    if (qs === "FAILED") return "Weekly buy cross, but <b>quality failed</b> — technical only.";
+    return "Weekly <b>9/21 buy cross</b>; long-term 21/50 not yet aligned.";
+  }
+  if (t === "HOLD") return "Weekly uptrend intact — hold if owned, no fresh entry.";
+  if (t === "SELL") return "<b>Exit signal</b> — fresh 9/21 death cross this week.";
+  return "No buy signal yet — 9/21 below.";
+}
+
+// ---- Separated-classification display helpers (Section C/D cards) ----
+function techBadge(t) { return `<span class="badge ${CAT_BADGE[t] || "WAIT"}" title="Technical signal">${t || "—"}</span>`; }
+function qualBadge(qs, gates, total) {
+  const c = qs === "PASSED" ? "q-pass" : qs === "FAILED" ? "q-fail" : "q-nr";
+  const g = (qs !== "NOT RATED" && gates != null && total != null) ? ` ${gates}/${total}` : "";
+  const tip = (gates != null && total != null) ? `Quality: ${gates} of ${total} gates passed` : "Quality status";
+  return `<span class="qbadge ${c}" title="${tip}">${qs}${g}</span>`;
+}
+function condsHTML(x) {
+  const mk = (lbl, reg) => reg === "above" ? `<span class="cond up">${lbl} ▲</span>`
+    : reg === "below" ? `<span class="cond down">${lbl} ▼</span>` : "";
+  return `<span class="sc-conds">${mk("9/21", x.s9)}${mk("21/50", x.s21)}</span>`;
+}
+// Top-Opportunities (Section C) filter model — works on the SEPARATED fields.
+const TOP_FILTERS = [["ALL", "All"], ["STRONG BUY", "Strong Buy"], ["BUY", "Buy"],
+  ["QUAL", "Quality-qualified"], ["TECH", "Technical"]];
+function topFilterFn(x) {
+  switch (activeFilter) {
+    case "STRONG BUY": case "BUY": case "HOLD": case "WAIT": case "SELL":
+      return x.tech_signal === activeFilter;
+    case "QUAL": return x.quality_status === "PASSED" && (x.tech_signal === "STRONG BUY" || x.tech_signal === "BUY");
+    case "TECH": return (x.tech_signal === "STRONG BUY" || x.tech_signal === "BUY") && x.quality_status !== "PASSED";
+    default: return true; // ALL
+  }
+}
+function applyTopFilter(f) {
+  activeFilter = f || "ALL"; homeLimit = 9;
+  renderFilters(); renderHomeCards();
+}
+function moreNote(n, where) {
+  return n > 0 ? `<div class="more-note">+${n} more in <button class="mk-link" data-page="screeners" type="button">Screener →</button></div>` : "";
 }
 function upsidePill(x) {
   if (x.upside == null) return "";
@@ -2430,28 +2472,29 @@ function logoTile(name, sym) {
   const bg = `linear-gradient(135deg,hsl(${hsh},52%,44%),hsl(${(hsh + 42) % 360},54%,30%))`;
   return `<div class="sc-logo" style="background:${bg}">${initials}</div>`;
 }
-function cardHTML(x) {
-  const bcls = CAT_BADGE[x.category] || "WAIT";
-  const q = x.quality ? `<span class="pill ${x.quality === "PASS" ? "ok" : x.quality === "NEAR" ? "near" : "no"}">Q ${x.quality}</span>` : "";
+// Professional card with a clear hierarchy: name/symbol → price/%chg →
+// Technical Signal badge + Quality Status badge → key conditions + momentum →
+// short explanation → View Analysis / quick actions. `whyOverride` lets the
+// Watch / Weakening sections give a condition-specific explanation.
+function cardHTML(x, whyOverride) {
   const val = x.valuation ? `<span class="pill ${x.valuation === "CHEAP" ? "ok" : x.valuation === "FAIR" ? "near" : "no"}">${x.valuation}</span>` : "";
   const chg = x.chg1w;
   const chgHtml = chg == null ? "" : `<span class="sc-chg ${chg >= 0 ? "up" : "down"}">${chg >= 0 ? "+" : ""}${chg}%</span>`;
   const nm = (x.name || x.symbol).replace(/"/g, "&quot;");
   // weekly prev-close, stored so the live poll can recompute the weekly % from a fresh price
   const pc = (x.chg1w != null && x.price) ? (x.price / (1 + x.chg1w / 100)) : "";
-  return `<div class="card stockcard" data-sym="${x.symbol}" data-pc="${pc}" tabindex="0" role="button" aria-label="${nm}, ${x.category}">
+  return `<div class="card stockcard" data-sym="${x.symbol}" data-pc="${pc}" tabindex="0" role="button" aria-label="${nm}, technical ${x.tech_signal}, quality ${x.quality_status}">
       <div class="sc-top">
         ${logoTile(x.name, x.symbol)}
         <div class="sc-id"><div class="sc-name">${x.name || x.symbol}</div><div class="sc-tkr">${x.symbol}</div></div>
         <div class="sc-price"><span class="sc-p">${x.price != null ? "₹" + fmt(x.price) : ""}</span>${chgHtml}</div>
         <div class="sc-spark">${sparkSVG(x.spark)}</div>
-        <span class="badge ${bcls}">${x.category}</span>
       </div>
-      <div class="sc-pills">${q}${val}${upsidePill(x)}${x.penny ? '<span class="pill" title="Not in the curated quality universe — chart & signal only">not rated</span>' : ""}</div>
-      ${cardConf(x.confluence)}
-      <div class="sc-why">${whyText(x)}</div>
+      <div class="sc-badges">${techBadge(x.tech_signal)}${qualBadge(x.quality_status, x.quality_gates, x.quality_total)}${val}${upsidePill(x)}</div>
+      <div class="sc-signals">${condsHTML(x)}${cardConf(x.confluence)}</div>
+      <div class="sc-why">${whyOverride || whyText(x)}</div>
       <div class="sc-foot">
-        <span class="foot-note">Tap card for chart &amp; signal</span>
+        <button class="viewbtn" data-view="${x.symbol}" type="button">View Analysis →</button>
         <div class="foot-r">
           <button class="cardstar${isWatched(x.symbol) ? " on" : ""}" data-star="${x.symbol}" data-sn="${nm}" title="Watchlist">${isWatched(x.symbol) ? "★" : "☆"}</button>
           <button class="cardcmp${inCompare(x.symbol) ? " on" : ""}" data-cmp="${x.symbol}" data-cn="${nm}" title="Add to Compare" aria-label="Compare">⇄</button>
@@ -2460,27 +2503,30 @@ function cardHTML(x) {
         </div>
       </div></div>`;
 }
+function _topFilterCount(key) {
+  const save = activeFilter; activeFilter = key;
+  const n = suggestions.filter((x) => x.category !== "ERROR" && topFilterFn(x)).length;
+  activeFilter = save; return n;
+}
 function renderFilters() {
-  const counts = { ALL: suggestions.length };
-  suggestions.forEach((x) => { counts[x.category] = (counts[x.category] || 0) + 1; });
-  const cats = ["ALL"].concat(FILTER_ORDER.filter((c) => counts[c]));
   const f = $("homeFilters");
+  if (!f) return;
   f.classList.remove("hidden");
-  const catChips = cats.map((c) =>
-    `<button class="chip${c === activeFilter ? " active" : ""}" data-f="${c}">${c === "ALL" ? "All" : c}<span class="n">${counts[c]}</span></button>`).join("");
+  const chips = TOP_FILTERS.map(([v, t]) =>
+    `<button class="chip${v === activeFilter ? " active" : ""}" data-f="${v}">${t}<span class="n">${_topFilterCount(v)}</span></button>`).join("");
   const priceOpts = PRICE_BANDS.map((p) => {
     const n = p.v ? suggestions.filter((x) => inBand(x.price, p.v)).length : suggestions.length;
     return `<option value="${p.v}"${priceBand === p.v ? " selected" : ""}>${p.t}${p.v ? ` (${n})` : ""}</option>`;
   }).join("");
   const sortOpts = SORTS.map(([v, t]) => `<option value="${v}"${sortMode === v ? " selected" : ""}>${t}</option>`).join("");
   f.innerHTML = `<div class="filterbar">
-      <div class="filters">${catChips}</div>
+      <div class="filters">${chips}</div>
       <div class="filtertools">
         <label class="ftl">Price <select id="fPrice" class="fsel">${priceOpts}</select></label>
         <label class="ftl">Sort <select id="fSort" class="fsel">${sortOpts}</select></label>
       </div></div>`;
   f.querySelectorAll("[data-f]").forEach((b) =>
-    b.addEventListener("click", () => { activeFilter = b.dataset.f; homeLimit = 9; renderFilters(); renderHomeCards(); }));
+    b.addEventListener("click", () => applyTopFilter(b.dataset.f)));
   const ps = document.getElementById("fPrice");
   if (ps) ps.addEventListener("change", () => { priceBand = ps.value; homeLimit = 9; renderHomeCards(); });
   const ss = document.getElementById("fSort");
@@ -2494,28 +2540,37 @@ function statIcon(kind) {
   };
   return I[kind] || I.up;
 }
+// SECTION B — counts are by TECHNICAL SIGNAL (so they reconcile with every
+// individual stock page), with quality coverage shown SEPARATELY. Tiles are
+// clickable and filter Section C. Every number comes straight from the rows.
 function renderHomeStats() {
   const box = $("homeStats");
   if (!box) return;
   if (!suggestions.length) { box.innerHTML = ""; return; }
-  const n = (cat) => suggestions.filter((x) => x.category === cat).length;
-  const chgs = suggestions.map((x) => x.chg1w).filter((v) => v != null);
-  const avg = chgs.length ? chgs.reduce((a, b) => a + b, 0) / chgs.length : null;
-  // v = value, l = label, tip = plain-language explanation shown on hover.
-  const card = (cls, v, l, tip) => `<div class="statcard ${cls}" title="${tip.replace(/"/g, "&quot;")}">
-    <div class="st-v">${v}</div><div class="st-l">${l}<span class="st-i">i</span></div></div>`;
+  const rows = suggestions.filter((x) => x.category !== "ERROR");
+  const nT = (t) => rows.filter((x) => x.tech_signal === t).length;
+  const nQ = (qs) => rows.filter((x) => x.quality_status === qs).length;
+  const tile = (cls, v, l, tip, f) => `<button class="statcard ${cls}" data-stat="${f || "ALL"}" title="${tip.replace(/"/g, "&quot;")}">
+    <div class="st-v">${v}</div><div class="st-l">${l}</div></button>`;
   box.innerHTML =
-    card("blue", suggestions.length, "Scanned", "Stocks in your universe scanned for the weekly 9/21·21/50 method today.") +
-    card("green", n("STRONG BUY"), "Strong Buy", "Both the 9/21 and 21/50 weekly EMA crossovers are bullish and aligned — the strongest method signal.") +
-    card("green", n("BUY"), "Buy", "A fresh weekly 9/21 bullish crossover (entry trigger).") +
-    card("blue", n("HOLD"), "Hold", "In a weekly uptrend but no new entry trigger this week.") +
-    card("amber", n("WAIT"), "Wait", "No valid setup right now — stand aside until a signal forms.") +
-    card("red", n("SELL"), "Sell", "A weekly bearish crossover — exit or avoid a long (not a short instruction).") +
-    card(avg == null ? "blue" : (avg >= 0 ? "green" : "red"), avg == null ? "—" : (avg >= 0 ? "+" : "") + avg.toFixed(1) + "%", "Avg 1W move", "Average 1-week price change across the scanned universe. A market gauge, not a strategy return.");
+    tile("blue", rows.length, "Scanned", "Stocks scanned for the weekly 9/21·21/50 method today.", "ALL") +
+    tile("green", nT("STRONG BUY"), "Strong Buy", "Technical signal: fresh 9/21 cross inside a 21/50 uptrend. Counts every such stock, quality aside.", "STRONG BUY") +
+    tile("green", nT("BUY"), "Buy", "Technical signal: a fresh weekly 9/21 bullish crossover.", "BUY") +
+    tile("blue", nT("HOLD"), "Hold", "Weekly uptrend intact, no new entry trigger.", "HOLD") +
+    tile("amber", nT("WAIT"), "Wait", "No valid setup right now.", "WAIT") +
+    tile("red", nT("SELL"), "Sell", "Weekly bearish crossover — exit or avoid a long.", "SELL") +
+    tile("qpass", nQ("PASSED"), "Quality ✓", "Passed the fundamental quality gates (curated universe).", "QUAL") +
+    tile("qnr", nQ("NOT RATED"), "Not rated", "Outside the curated quality universe — technical signal only.", "TECH");
+  box.querySelectorAll("[data-stat]").forEach((b) => b.addEventListener("click", () => {
+    applyTopFilter(b.dataset.stat);
+    const s = document.getElementById("secTop"); if (s) s.scrollIntoView({ behavior: "smooth", block: "start" });
+  }));
 }
 function wireStockCards(box) {
   box.querySelectorAll(".card").forEach((el) =>
-    el.addEventListener("click", (e) => { if (!e.target.closest(".addbtn,.cardstar,.cardcmp,.cardalert")) loadStock(el.dataset.sym); }));
+    el.addEventListener("click", (e) => { if (!e.target.closest(".addbtn,.cardstar,.cardcmp,.cardalert,.viewbtn")) loadStock(el.dataset.sym); }));
+  box.querySelectorAll(".viewbtn").forEach((b) =>
+    b.addEventListener("click", (e) => { e.stopPropagation(); loadStock(b.dataset.view); }));
   box.querySelectorAll(".cardcmp").forEach((b) =>
     b.addEventListener("click", (e) => {
       e.stopPropagation();
@@ -2544,61 +2599,192 @@ function wireStockCards(box) {
 function renderHomeCards() {
   const box = $("homeCards");
   const rows = sortRows(suggestions.filter((x) =>
-    (activeFilter === "ALL" || x.category === activeFilter) && inBand(x.price, priceBand)));
+    x.category !== "ERROR" && topFilterFn(x) && inBand(x.price, priceBand)));
   if (!rows.length) {
-    box.innerHTML = stateBox({ icon: "🗂️", title: "Nothing here", msg: "No stocks match these filters — try another category or price range." });
+    box.innerHTML = stateBox({ icon: "🗂️", title: "Nothing here", msg: "No stocks match these filters — try another filter or price range." });
     return;
   }
   // Keep the homepage short: render a limited set, with a "Show more" control.
   const shown = rows.slice(0, homeLimit);
-  box.innerHTML = `<div class="stocklist">${shown.map(cardHTML).join("")}</div>` +
+  box.innerHTML = `<div class="stocklist">${shown.map((x) => cardHTML(x)).join("")}</div>` +
     (rows.length > homeLimit
       ? `<button class="show-more" id="homeShowMore" type="button">Show ${Math.min(12, rows.length - homeLimit)} more <span class="sm-n">${rows.length - homeLimit} of ${rows.length} hidden</span></button>`
       : (rows.length > 9 ? `<button class="show-more ghost" id="homeShowLess" type="button">Show fewer</button>` : ""));
   wireStockCards(box);
   const sm = $("homeShowMore"); if (sm) sm.addEventListener("click", () => { homeLimit += 12; renderHomeCards(); });
-  const sl = $("homeShowLess"); if (sl) sl.addEventListener("click", () => { homeLimit = 9; renderHomeCards(); document.getElementById("browseAll").scrollIntoView({ behavior: "smooth", block: "start" }); });
+  const sl = $("homeShowLess"); if (sl) sl.addEventListener("click", () => { homeLimit = 9; renderHomeCards(); const t = document.getElementById("secTop"); if (t) t.scrollIntoView({ behavior: "smooth", block: "start" }); });
 }
-/* ---- Markets curated landing (Phase R2) — picks + watchlist movers + fired alerts.
-   Reuses the same scanner data + cardHTML; the full filterable grid stays below. */
-function renderMarketPicks() {
-  const box = $("marketPicks");
+// ---- SECTION D — Technical Opportunities (chart-only) --------------------
+// Bullish weekly signal (STRONG BUY / BUY) that is NOT quality-qualified.
+// Clearly a technical opportunity, never a quality-qualified recommendation.
+function renderTechOpps() {
+  const box = $("techOpps");
   if (!box) return;
-  const picks = suggestions.filter((x) => x.category === "STRONG BUY" || x.category === "BUY").slice(0, 8);
-  box.innerHTML = picks.length ? picks.map(cardHTML).join("")
-    : stateBox({ icon: "🔍", title: "No fresh buy signals today", msg: "Nothing is on a STRONG BUY or BUY trigger right now. Browse the full universe below or in Screener." });
-  if (picks.length) wireStockCards(box);
-  const cur = $("marketCurated"); if (cur) cur.classList.remove("hidden");
-  const br = $("browseAll"); if (br) br.classList.remove("hidden");
+  const rows = suggestions.filter((x) => x.category !== "ERROR"
+    && (x.tech_signal === "STRONG BUY" || x.tech_signal === "BUY")
+    && x.quality_status !== "PASSED").sort((a, b) => (a.rank || 99) - (b.rank || 99));
+  if (!rows.length) {
+    box.innerHTML = stateBox({ icon: "📈", title: "No chart-only setups", msg: "Every bullish weekly crossover right now is inside the curated quality universe." });
+    return;
+  }
+  box.innerHTML = `<div class="stocklist">${rows.slice(0, 6).map((x) => cardHTML(x)).join("")}</div>` + moreNote(rows.length - 6);
+  wireStockCards(box);
 }
+
+// ---- SECTION E — Stocks to Watch -----------------------------------------
+// Only conditions the existing data supports: long-term 21/50 trend up but no
+// fresh entry yet (HOLD or WAIT), momentum not bearish. Explains the wait.
+function watchWhy(x) {
+  const mom = x.confluence ? ` Momentum ${x.confluence.bull}/${x.confluence.total} ${x.confluence.side}.` : "";
+  if (x.tech_signal === "WAIT") return `Long-term <b>21/50 trend up</b>, 9/21 still below — <b>watching for a weekly 9/21 buy cross</b>.${mom}`;
+  return `Weekly uptrend — <b>waiting for a fresh 9/21 entry trigger</b>.${mom}`;
+}
+function renderWatchSetups() {
+  const box = $("watchSetups");
+  if (!box) return;
+  const rows = suggestions.filter((x) => x.category !== "ERROR" && x.s21 === "above"
+    && (x.tech_signal === "HOLD" || x.tech_signal === "WAIT")
+    && (!x.confluence || x.confluence.side !== "bearish"))
+    .sort((a, b) => (b.confluence ? b.confluence.bull : 0) - (a.confluence ? a.confluence.bull : 0));
+  if (!rows.length) {
+    box.innerHTML = stateBox({ icon: "👀", title: "Nothing approaching", msg: "No stocks are near a supported watch condition right now." });
+    return;
+  }
+  box.innerHTML = `<div class="stocklist">${rows.slice(0, 6).map((x) => cardHTML(x, watchWhy(x))).join("")}</div>` + moreNote(rows.length - 6);
+  wireStockCards(box);
+}
+
+// ---- SECTION F — Weakening & Exit Warnings -------------------------------
+function weakWhy(x) {
+  if (x.tech_signal === "SELL") return "<b>Fresh 9/21 death cross</b> this week — exit or avoid a long.";
+  return "Short-term <b>9/21 has rolled below</b> while 21/50 is still up — <b>trend weakening</b>, watch closely.";
+}
+function renderWeakening() {
+  const box = $("weakening");
+  if (!box) return;
+  const rows = suggestions.filter((x) => x.category !== "ERROR"
+    && (x.tech_signal === "SELL" || (x.s9 === "below" && x.s21 === "above")))
+    .sort((a, b) => (a.tech_signal === "SELL" ? 0 : 1) - (b.tech_signal === "SELL" ? 0 : 1));
+  if (!rows.length) {
+    box.innerHTML = stateBox({ icon: "🛡️", title: "No weakening signals", msg: "No bearish crossover or weakening trend across the scanned universe right now." });
+    return;
+  }
+  box.innerHTML = `<div class="stocklist">${rows.slice(0, 6).map((x) => cardHTML(x, weakWhy(x))).join("")}</div>` + moreNote(rows.length - 6);
+  wireStockCards(box);
+}
+
+// ---- SECTION G — Profit Protection (advisory) ----------------------------
+// Consumes the EXISTING holdings compute (actual qty + verified buy price +
+// delayed price + weekly exit verdict). Advisory only; never auto-sells.
+function getPPThresholds() {
+  try { return Object.assign({ approach: 3, opp: 4, strong: 5 }, JSON.parse(localStorage.getItem("ppThresholds") || "{}")); }
+  catch (e) { return { approach: 3, opp: 4, strong: 5 }; }
+}
+function ppDismissed() {
+  try { const d = JSON.parse(localStorage.getItem("ppDismissed") || "{}"); return (d.date === istDateStr(Date.now())) ? (d.syms || []) : []; }
+  catch (e) { return []; }
+}
+function ppDismiss(sym) {
+  const syms = ppDismissed(); if (!syms.includes(sym)) syms.push(sym);
+  try { localStorage.setItem("ppDismissed", JSON.stringify({ date: istDateStr(Date.now()), syms: syms })); } catch (e) {}
+}
+async function renderProfitProtection() {
+  const box = $("profitProtect");
+  if (!box) return;
+  if (!getHoldings().length) {
+    box.innerHTML = stateBox({ icon: "💼", title: "No holdings yet", msg: "Add your holdings (with buy prices) in Portfolio and profit-taking opportunities will show here." });
+    return;
+  }
+  box.innerHTML = skelCards(2);
+  let d;
+  try { d = await computeHoldings(); }
+  catch (e) { renderState(box, { icon: "📡", title: "Couldn't load holdings", msg: "Check your connection and try again.", retry: true }, renderProfitProtection); return; }
+  const th = getPPThresholds();
+  const dis = ppDismissed();
+  const rows = (d.holdings || []).filter((h) => h.pl_pct != null && h.pl_pct >= th.approach && !dis.includes(h.symbol))
+    .sort((a, b) => b.pl_pct - a.pl_pct);
+  if (!rows.length) {
+    box.innerHTML = stateBox({ icon: "🎯", title: "Nothing at target yet", msg: `No holding is at +${th.approach}% or more right now. You'll see profit-taking opportunities here as they approach.` });
+    return;
+  }
+  box.innerHTML = `<div class="stocklist">${rows.map((h) => ppCard(h, th)).join("")}</div>`;
+  box.querySelectorAll("[data-pp-view]").forEach((b) => b.addEventListener("click", () => loadStock(b.dataset.ppView)));
+  box.querySelectorAll("[data-pp-sell]").forEach((b) => b.addEventListener("click", () => { showPage("dashboard"); }));
+  box.querySelectorAll("[data-pp-hold]").forEach((b) => b.addEventListener("click", () => { ppDismiss(b.dataset.ppHold); renderProfitProtection(); }));
+}
+function ppCard(h, th) {
+  const weakening = h.code === "SELL" || h.code === "EXIT";
+  const tier = h.pl_pct >= th.strong ? "strong" : h.pl_pct >= th.opp ? "opp" : "approach";
+  const label = tier === "strong" ? "Stronger profit-booking alert" : tier === "opp" ? "Profit-taking opportunity" : "Approaching profit target";
+  const action = (tier === "approach")
+    ? "Approaching your threshold — no action needed yet."
+    : weakening
+      ? "Momentum is weakening — <b>booking profits may be preferable</b> to risking a reversal."
+      : "The weekly trend still supports holding — <b>consider partial booking</b> and retaining the rest.";
+  return `<div class="card ppcard tier-${tier}">
+      <div class="sc-top">
+        ${logoTile(h.name, h.symbol)}
+        <div class="sc-id"><div class="sc-name">${h.name || h.symbol}</div><div class="sc-tkr">${h.qty} sh @ ₹${h.buy_price != null ? fmt(h.buy_price) : "—"}</div></div>
+        <div class="pp-ret ${h.pl_pct >= 0 ? "up" : "down"}">${h.pl_pct >= 0 ? "+" : ""}${h.pl_pct}%</div>
+      </div>
+      <div class="pp-label ${tier}">${label}</div>
+      <div class="pp-grid">
+        <div><span class="pp-k">Current</span><span class="pp-v">₹${h.price != null ? fmt(h.price) : "—"}</span></div>
+        <div><span class="pp-k">Value</span><span class="pp-v">₹${h.value != null ? fmt(h.value) : "—"}</span></div>
+        <div><span class="pp-k">Unrealised</span><span class="pp-v ${h.pl_abs >= 0 ? "up" : "down"}">${h.pl_abs >= 0 ? "+" : ""}₹${fmt(h.pl_abs)}</span></div>
+      </div>
+      <div class="pp-action">${action}</div>
+      <div class="pp-note">Partial booking (25 / 50 / 75%) is available in Portfolio. Advisory only — the decision is yours; further gains aren't guaranteed and the existing profit can reverse.</div>
+      <div class="sc-foot">
+        <button class="viewbtn" data-pp-view="${h.symbol}" type="button">View Analysis →</button>
+        <div class="foot-r">
+          <button class="pp-btn sell" data-pp-sell="${h.symbol}" type="button">Review &amp; Sell</button>
+          <button class="pp-btn hold" data-pp-hold="${h.symbol}" type="button">Keep holding</button>
+        </div>
+      </div></div>`;
+}
+
+// ---- SECTION H — Watchlist & Alerts (movers + watchlist + alerts) ---------
 function renderMarketSide() {
-  // Watchlist movers
+  // Biggest movers across the scanned universe (positive and negative)
+  const mbox = $("marketMovers");
+  if (mbox) {
+    const withChg = suggestions.filter((x) => x.category !== "ERROR" && x.chg1w != null);
+    const up = withChg.slice().sort((a, b) => b.chg1w - a.chg1w).slice(0, 3);
+    const down = withChg.slice().sort((a, b) => a.chg1w - b.chg1w).slice(0, 3);
+    const row = (x) => { const c = x.chg1w; return `<button class="mk-row" data-sym="${x.symbol}" type="button"><span class="mk-row-n">${x.name || x.symbol.replace(/\.(NS|BO)$/i, "")}</span><span class="mk-row-r"><b>₹${fmt(x.price)}</b> <span class="${c >= 0 ? "up" : "down"}">${c >= 0 ? "+" : ""}${c.toFixed(1)}%</span></span></button>`; };
+    mbox.innerHTML = withChg.length ? (up.map(row).join("") + `<div class="mk-divh">Decliners</div>` + down.map(row).join("")) : `<div class="mk-empty">No movers in today's scan.</div>`;
+    mbox.querySelectorAll(".mk-row[data-sym]").forEach((b) => b.addEventListener("click", () => loadStock(b.dataset.sym)));
+  }
+  // Your watchlist
   const wbox = $("marketWatch");
   if (wbox) {
     const w = getWatch();
     const byT = {}; suggestions.forEach((x) => { byT[(x.symbol || "").toUpperCase()] = x; });
     const rows = w.map((x) => byT[(x.t || "").toUpperCase()]).filter(Boolean)
-      .sort((a, b) => Math.abs(b.chg1w || 0) - Math.abs(a.chg1w || 0)).slice(0, 5);
+      .sort((a, b) => Math.abs(b.chg1w || 0) - Math.abs(a.chg1w || 0)).slice(0, 6);
     if (!w.length) wbox.innerHTML = `<div class="mk-empty">Star a stock to track it here.</div>`;
     else if (!rows.length) wbox.innerHTML = `<div class="mk-empty">Your watched stocks aren’t in today’s scan.</div>`;
     else wbox.innerHTML = rows.map((x) => {
       const c = x.chg1w, cls = c == null ? "" : c >= 0 ? "up" : "down";
       return `<button class="mk-row" data-sym="${x.symbol}" type="button">
-        <span class="mk-row-n">${x.name || x.symbol.replace(/\.(NS|BO)$/i, "")}</span>
+        <span class="mk-row-n">${x.name || x.symbol.replace(/\.(NS|BO)$/i, "")} <span class="mk-row-sig ${CAT_BADGE[x.tech_signal] || "WAIT"}">${x.tech_signal}</span></span>
         <span class="mk-row-r"><b>₹${fmt(x.price)}</b> <span class="${cls}">${c == null ? "" : (c >= 0 ? "+" : "") + c.toFixed(1) + "%"}</span></span></button>`;
     }).join("");
     wbox.querySelectorAll(".mk-row[data-sym]").forEach((b) => b.addEventListener("click", () => loadStock(b.dataset.sym)));
   }
-  // Alerts fired
+  // Alerts (fired + armed)
   const abox = $("marketAlerts");
   if (abox) {
     const all = getAlerts();
-    const fired = all.filter((a) => a.fired && a.t).slice(0, 5);
-    const active = all.filter((a) => !a.fired).length;
-    if (fired.length) abox.innerHTML = fired.map((a) =>
-      `<button class="mk-row alert" data-sym="${a.t}" type="button"><span class="mk-row-n">${alCondText(a)}</span></button>`).join("")
-      + `<button class="mk-link" id="mkAllAlerts" type="button" style="margin-top:6px">Manage alerts →</button>`;
-    else abox.innerHTML = `<div class="mk-empty">No alerts fired${active ? ` · ${active} armed` : ""}. <button class="mk-link" id="mkAllAlerts" type="button">Set an alert →</button></div>`;
+    const fired = all.filter((a) => a.fired && a.t).slice(0, 4);
+    const armed = all.filter((a) => !a.fired && a.t).slice(0, 4);
+    let html = "";
+    if (fired.length) html += fired.map((a) => `<button class="mk-row alert fired" data-sym="${a.t}" type="button"><span class="mk-row-n">🔔 ${alCondText(a)}</span></button>`).join("");
+    if (armed.length) html += `<div class="mk-divh">Armed</div>` + armed.map((a) => `<button class="mk-row" data-sym="${a.t}" type="button"><span class="mk-row-n">${alCondText(a)}</span></button>`).join("");
+    if (!fired.length && !armed.length) html = `<div class="mk-empty">No alerts yet. <button class="mk-link" id="mkAllAlerts" type="button">Set an alert →</button></div>`;
+    else html += `<button class="mk-link" id="mkAllAlerts" type="button" style="margin-top:6px">Manage alerts →</button>`;
+    abox.innerHTML = html;
     abox.querySelectorAll(".mk-row[data-sym]").forEach((b) => b.addEventListener("click", () => loadStock(b.dataset.sym)));
     const ma = document.getElementById("mkAllAlerts"); if (ma) ma.addEventListener("click", () => showPage("alerts"));
   }
@@ -2607,25 +2793,28 @@ async function loadSuggestions() {
   $("homeFilters").classList.add("hidden");
   $("homeCards").innerHTML =
     '<div class="scanhint"><span class="spinner"></span>Scanning your universe — live data, ~10–15s on a cold start…</div>' + skelCards(6);
+  // Profit Protection reads holdings independently of the universe scan.
+  renderProfitProtection();
   try {
     const d = await (await fetch("/api/scanner")).json();
     suggestions = d.results || [];
     if (suggestions.length && suggestions.every((x) => x.category === "ERROR")) {
       suggestions = [];
       $("homeFilters").classList.add("hidden"); $("homeStats").innerHTML = "";
-      $("marketCurated").classList.add("hidden"); $("browseAll").classList.add("hidden");
+      ["techOpps", "watchSetups", "weakening"].forEach((id) => { const e = $(id); if (e) e.innerHTML = ""; });
       renderState($("homeCards"), { icon: "📡", title: "Feed unavailable", msg: "Can't reach the price feed to scan right now — this is usually temporary.", retry: true }, loadSuggestions);
       return;
     }
     renderHomeStats();
-    renderMarketPicks();
-    renderMarketSide();
     renderFilters();
     renderHomeCards();
+    renderTechOpps();
+    renderWatchSetups();
+    renderWeakening();
+    renderMarketSide();
     setLive();
   } catch (e) {
     $("homeStats").innerHTML = "";
-    $("marketCurated").classList.add("hidden"); $("browseAll").classList.add("hidden");
     renderState($("homeCards"), { icon: "📡", title: "Scan failed", msg: "Couldn't run the scan. Check your connection and try again.", retry: true }, loadSuggestions);
   }
 }
@@ -2703,16 +2892,18 @@ function loadAlerts() { if (typeof renderAlerts === "function") renderAlerts(); 
 function loadReports() { if (typeof renderReports === "function") renderReports(); }
 function loadHome() {
   if (getSettings().autoScan) { loadSuggestions(); return; }
-  if (suggestions.length) { renderHomeStats(); renderMarketPicks(); renderMarketSide(); renderFilters(); renderHomeCards(); return; }
+  renderProfitProtection();
+  if (suggestions.length) {
+    renderHomeStats(); renderFilters(); renderHomeCards();
+    renderTechOpps(); renderWatchSetups(); renderWeakening(); renderMarketSide(); return;
+  }
   $("homeFilters").classList.add("hidden");
-  $("marketCurated").classList.add("hidden"); $("browseAll").classList.add("hidden");
   $("homeCards").innerHTML = '<div class="empty">Auto-scan is off — <button id="scanNow" class="btn sm">Scan now</button></div>';
   const sb = document.getElementById("scanNow");
   if (sb) sb.addEventListener("click", loadSuggestions);
 }
 $("refreshHome").addEventListener("click", () =>
   withBtnLoading($("refreshHome"), "Refreshing…", loadSuggestions));
-(() => { const b = document.getElementById("mkBrowseTop"); if (b) b.addEventListener("click", () => { const el = document.getElementById("browseAll"); if (el) el.scrollIntoView({ behavior: "smooth", block: "start" }); }); })();
 $("refreshWatch").addEventListener("click", () => withBtnLoading($("refreshWatch"), "Refreshing…", loadWatchlist));
 $("bellBtn").addEventListener("click", () => showPage("alerts"));
 $("addHoldBtn").addEventListener("click", () => { if (currentSym) addHolding(currentSym, $("cSym").textContent); });
@@ -3319,7 +3510,7 @@ async function pollTick() {
   try {
     if (active === "page-dashboard") await refreshHoldingsQuiet();
     else if (active === "page-search" && currentSym) await refreshQuoteQuiet();
-    else if (active === "page-home") { await updateCardPricesInPlace($("marketPicks")); await updateCardPricesInPlace($("homeCards")); }
+    else if (active === "page-home") { await updateCardPricesInPlace($("homeCards")); await updateCardPricesInPlace($("techOpps")); await updateCardPricesInPlace($("watchSetups")); await updateCardPricesInPlace($("weakening")); }
     else if (active === "page-screeners") await updateCardPricesInPlace(document.querySelector("#screenBody .stocklist"));
     else if (active === "page-watchlist") await updateCardPricesInPlace($("watchCards"));
     else if (active === "page-reports") await renderReports(true);
@@ -3739,7 +3930,7 @@ function drawScreeners() {
   const active = !!(f.cat || f.q || f.v || f.conf);
   const count = `<div class="screen-count"><span class="sc-n"><b>${rows.length}</b> of ${screenData.length} stocks match</span>${active ? '<button class="sc-clear" id="scClear">✕ Clear filters</button>' : ""}<button class="sc-clear" id="scExport">↓ Export CSV</button></div>`;
   body.innerHTML = filters + count +
-    (rows.length ? `<div class="stocklist">${rows.map(cardHTML).join("")}</div>`
+    (rows.length ? `<div class="stocklist">${rows.map((x) => cardHTML(x)).join("")}</div>`
       : stateBox({ icon: "🔍", title: "No matches", msg: "Loosen the filters to see more stocks." }));
   body.querySelectorAll(".seg button[data-sk]").forEach((b) =>
     b.addEventListener("click", () => { const k = b.dataset.sk; f[k] = (k === "conf") ? +b.dataset.sv : b.dataset.sv; drawScreeners(); }));
@@ -3897,8 +4088,22 @@ async function loadMarket() {
     // quote is from TODAY (IST). On a holiday the quote stays on the prior trading
     // day, so this reads "Closed" — no hardcoded holiday calendar needed.
     const asOf = (q["^NSEI"] || {}).as_of || (q["^BSESN"] || {}).as_of;
-    if (asOf) setPill(nseOpen() && isTodayIST(asOf));
-  } catch (e) { setIdx("nifty", null); setIdx("sensex", null); }
+    const isOpen = nseOpen() && isTodayIST(asOf);
+    if (asOf) setPill(isOpen);
+    // Section A: market status + source/updated (honest — Yahoo delayed feed).
+    const sh = $("mktStatusHome");
+    if (sh) { sh.textContent = (asOf ? (isOpen ? "Open" : "Closed") : "—"); sh.className = "mkt-status " + (asOf ? (isOpen ? "open" : "closed") : ""); }
+    const src = $("mktSourceHome");
+    if (src) {
+      const t = asOf ? new Date(asOf * 1000 + 330 * 60000) : null;
+      const hh = t ? String(t.getUTCHours()).padStart(2, "0") + ":" + String(t.getUTCMinutes()).padStart(2, "0") : "—";
+      src.innerHTML = `Yahoo · delayed<br><span class="mkt-upd">updated ${t ? hh + " IST" : "—"}</span>`;
+    }
+  } catch (e) {
+    setIdx("nifty", null); setIdx("sensex", null);
+    const sh = $("mktStatusHome"); if (sh) { sh.textContent = "—"; sh.className = "mkt-status"; }
+    const src = $("mktSourceHome"); if (src) src.textContent = "source unavailable";
+  }
   loadMktSpark();
 }
 function updateClock() {

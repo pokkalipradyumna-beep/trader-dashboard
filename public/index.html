@@ -72,37 +72,51 @@
           <div class="pagehead">
             <div>
               <h1>Markets</h1>
-              <p class="sub">Today’s method picks — quality first, timed by the weekly 9/21 &amp; 21/50 crossovers. Browse every stock in Screener. <span class="liveago"></span></p>
+              <p class="sub">Your market intelligence dashboard — signals, opportunities and profit protection, all from the verified engine outputs. <span class="liveago"></span></p>
             </div>
             <button id="refreshHome" class="btn ghost">↻ Refresh</button>
           </div>
-          <div class="marketcard" id="marketOverview">
-            <div class="mc-head">
-              <span class="mc-ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 17l6-6 4 4 7-8"/><path d="M17 7h4v4"/></svg></span>
-              <div><div class="mc-t">Market Overview</div><div class="mc-s">Delayed snapshot · not advice</div></div>
-            </div>
-            <div class="mc-idx"><div class="mc-n">NIFTY 50</div><div class="mc-row"><span class="mc-v" id="niftyV">—</span><span class="mc-c" id="niftyC"></span></div></div>
-            <div class="mc-idx"><div class="mc-n">SENSEX</div><div class="mc-row"><span class="mc-v" id="sensexV">—</span><span class="mc-c" id="sensexC"></span></div></div>
-            <div class="mc-spark" id="mktSpark"></div>
+          <!-- SECTION A — MARKET OVERVIEW -->
+          <div class="mkt-overview" id="marketOverview">
+            <div class="mkt-card idx"><div class="mkt-k">NIFTY 50</div><div class="mkt-row"><span class="mkt-v" id="niftyV">—</span><span class="mkt-c" id="niftyC"></span></div></div>
+            <div class="mkt-card idx"><div class="mkt-k">SENSEX</div><div class="mkt-row"><span class="mkt-v" id="sensexV">—</span><span class="mkt-c" id="sensexC"></span></div></div>
+            <div class="mkt-card status"><div class="mkt-k">Market</div><div class="mkt-row"><span class="mkt-status" id="mktStatusHome">—</span></div></div>
+            <div class="mkt-card src"><div class="mkt-k">Source</div><div class="mkt-src" id="mktSourceHome">—</div></div>
+            <div class="mkt-spark" id="mktSpark"></div>
           </div>
+
+          <!-- SECTION B — MARKET INTELLIGENCE SUMMARY -->
+          <div class="sec-h"><span>Market Intelligence</span><span class="sec-desc">The whole universe at a glance — technical signal distribution and quality coverage. Tap a tile to filter Top Opportunities.</span></div>
           <div id="homeStats" class="statrow"></div>
-          <div id="marketCurated" class="mk-grid hidden">
-            <div class="mk-main">
-              <div class="mk-sec-h"><span><i></i>Today’s method picks</span><button id="mkBrowseTop" class="mk-link" type="button">Browse all →</button></div>
-              <div id="marketPicks" class="stocklist"></div>
-            </div>
-            <aside class="mk-side">
-              <div class="mk-sec-h"><span>Watchlist movers</span></div>
-              <div id="marketWatch" class="mk-side-box"></div>
-              <div class="mk-sec-h"><span>Alerts fired</span></div>
-              <div id="marketAlerts" class="mk-side-box"></div>
-            </aside>
-          </div>
-          <div id="browseAll" class="mk-browse hidden">
-            <div class="mk-sec-h"><span>Browse all stocks</span><span class="mk-sub">filter and sort the full universe</span></div>
-          </div>
+
+          <!-- SECTION C — TOP OPPORTUNITIES -->
+          <div class="sec-h" id="secTop"><span>Top Opportunities</span><span class="sec-desc">Best current setups, ranked by the existing recommendation + quality rules.</span><button class="sec-link" data-page="screeners" type="button">Open Screener →</button></div>
           <div id="homeFilters" class="filterwrap hidden"></div>
           <div id="homeCards" class="stocklist"></div>
+
+          <!-- SECTION D — TECHNICAL OPPORTUNITIES (chart-only) -->
+          <div class="sec-h"><span>Technical Opportunities <span class="sec-tag chartonly">chart-only</span></span><span class="sec-desc">Bullish weekly setups that have not passed or completed the quality checks. A technical signal — not a quality-qualified recommendation.</span></div>
+          <div id="techOpps" class="stocklist"></div>
+
+          <!-- SECTION E — STOCKS TO WATCH -->
+          <div class="sec-h"><span>Stocks to Watch</span><span class="sec-desc">No entry signal yet, but approaching a condition the data supports. Not a buy.</span></div>
+          <div id="watchSetups" class="stocklist"></div>
+
+          <!-- SECTION F — WEAKENING &amp; EXIT WARNINGS -->
+          <div class="sec-h"><span>Weakening &amp; Exit Warnings</span><span class="sec-desc">Trend weakening or a bearish signal — kept separate from new buying opportunities.</span></div>
+          <div id="weakening" class="stocklist"></div>
+
+          <!-- SECTION G — PROFIT PROTECTION -->
+          <div class="sec-h"><span>Profit Protection</span><span class="sec-desc">Holdings approaching a profit-taking threshold. Advisory only — the decision is yours.</span><button class="sec-link" data-page="dashboard" type="button">Open Portfolio →</button></div>
+          <div id="profitProtect" class="pp-wrap"></div>
+
+          <!-- SECTION H — WATCHLIST &amp; ALERTS -->
+          <div class="sec-h"><span>Watchlist &amp; Alerts</span></div>
+          <div class="home-wa">
+            <div class="wa-col"><div class="wa-h">Biggest movers</div><div id="marketMovers" class="mk-side-box"></div></div>
+            <div class="wa-col"><div class="wa-h">Your watchlist</div><div id="marketWatch" class="mk-side-box"></div></div>
+            <div class="wa-col"><div class="wa-h">Alerts</div><div id="marketAlerts" class="mk-side-box"></div></div>
+          </div>
 
           <!-- COMMODITIES INTELLIGENCE (always visible on home) -->
           <div class="sec-h cmd-sec-h"><span><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" style="vertical-align:-3px;margin-right:6px"><circle cx="12" cy="12" r="8"/><path d="M12 7v10M9 9.5h4.5a1.5 1.5 0 0 1 0 3H9h4.5a1.5 1.5 0 0 1 0 3H9"/></svg>Commodities Intelligence</span><span class="sec-desc">Gold, silver, energy &amp; metals — technical outlook, independent of the stock engine.</span><button class="sec-link" data-page="commodities" type="button">Open all →</button></div>

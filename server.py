@@ -48,6 +48,32 @@ def _category(verdict, q):
     return "WAIT", 5
 
 
+def _tech_signal(verdict):
+    """Raw TECHNICAL signal label (STRONG BUY / BUY / HOLD / WAIT / SELL) taken
+    straight from the EXISTING engine verdict. This is a display label, NOT a
+    recalculation — both the homepage and the individual stock page read it, so
+    they can never disagree on the underlying technical signal."""
+    if not verdict:
+        return "WAIT"
+    head = verdict.get("headline") or ""
+    act = verdict.get("action")
+    if head.startswith("STRONG BUY"):
+        return "STRONG BUY"
+    if act in ("BUY", "SELL", "HOLD", "WAIT"):
+        return act
+    return "WAIT"
+
+
+def _quality_status(q):
+    """Quality status label (PASSED / FAILED / NOT RATED) from the EXISTING
+    quality scorer. NEAR is reported as PASSED because the engine already
+    qualifies NEAR into its buy recommendations; the exact gate count is kept on
+    the row (quality_gates/quality_total) so nothing is hidden."""
+    if not q or not q.get("available"):
+        return "NOT RATED"
+    return "FAILED" if q.get("quality") == "FAIL" else "PASSED"
+
+
 def _scan_row(sym, f):
     """Full rich row (used by /api/scanner and /api/scan): price, signal, quality,
     valuation, confluence, weekly change + sparkline."""
@@ -59,6 +85,12 @@ def _scan_row(sym, f):
             "price": r["price"], "action": r["verdict"]["action"],
             "headline": r["verdict"]["headline"],
             "strong": r["verdict"]["headline"].startswith("STRONG"),
+            # Three CLEARLY SEPARATED classifications (display labels, not recalcs):
+            "tech_signal": _tech_signal(r["verdict"]),       # STRONG BUY/BUY/HOLD/WAIT/SELL
+            "quality_status": _quality_status(q),            # PASSED/FAILED/NOT RATED
+            "quality_gates": q.get("quality_passed") if q.get("available") else None,
+            "quality_total": q.get("quality_total") if q.get("available") else None,
+            # "category" below is the quality-qualified FINAL RECOMMENDATION.
             "s9": (r["signal_9_21"] or {}).get("regime"),
             "s21": (r["signal_21_50"] or {}).get("regime"),
             "quality": q.get("quality") if q.get("available") else None,
@@ -869,6 +901,10 @@ class Handler(BaseHTTPRequestHandler):
                     tf = "W"
                 d = engine.compute(sym, tf)
                 d["quality"] = quality.score(sym)
+                # Same display labels as /api/scanner, so the individual page and
+                # the homepage never disagree on signal/quality (engine untouched).
+                d["tech_signal"] = _tech_signal(d.get("verdict"))
+                d["quality_status"] = _quality_status(d["quality"])
                 f = (quality._load().get("companies") or {}).get(sym.upper())
                 d["valuation"] = (valuation.value(f, d["price"]) if f
                                   else {"applicable": False, "note": "No fundamentals on file."})
