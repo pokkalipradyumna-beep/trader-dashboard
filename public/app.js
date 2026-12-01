@@ -892,6 +892,44 @@ function computeAutoSR(candles, lookback, strength, max) {
 }
 function slots() { return [l9, l21, l50]; }
 
+// ── Timestamp formatting (IST / Asia/Kolkata) ────────────────────────────────
+// Intraday bars carry `time` as a UNIX epoch in SECONDS (UTC). Daily/weekly/
+// monthly bars carry `time` as an ISO "YYYY-MM-DD" string (lightweight-charts
+// turns this into a BusinessDay {year,month,day} internally). LWC renders
+// UTCTimestamps in UTC — wrong for NSE, where the session runs in IST (UTC+5:30)
+// and a raw epoch would otherwise surface as a bare number. We format every axis
+// tick, crosshair label and legend date explicitly in Asia/Kolkata.
+const IST_TZ = "Asia/Kolkata";
+function _barToDate(time) {
+  if (typeof time === "number") return new Date(time * 1000);
+  if (time && typeof time === "object" && time.year)
+    return new Date(Date.UTC(time.year, (time.month || 1) - 1, time.day || 1));
+  if (typeof time === "string") {
+    const p = time.split("-").map(Number);
+    return new Date(Date.UTC(p[0] || 1970, (p[1] || 1) - 1, p[2] || 1));
+  }
+  return new Date();
+}
+function _istTime(d) { return d.toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit", hour12: false, timeZone: IST_TZ }); }
+function _istDateShort(d) { return d.toLocaleDateString("en-IN", { day: "numeric", month: "short", timeZone: IST_TZ }); }
+function _dateOnly(d, withYear) { return d.toLocaleDateString("en-IN", { day: "numeric", month: "short", year: withYear ? "numeric" : undefined, timeZone: "UTC" }); }
+// Full bar label for the OHLC legend / crosshair readout.
+function fmtBarTime(time) {
+  const d = _barToDate(time);
+  if (typeof time === "number") return _istDateShort(d) + " " + _istTime(d) + " IST"; // intraday
+  return _dateOnly(d, true); // date-only bars: keep the business day as-is
+}
+// Time-axis tick labels. tickMarkType: 0=Year 1=Month 2=DayOfMonth 3=Time 4=TimeWithSeconds.
+function fmtAxisTick(time, tickMarkType) {
+  const d = _barToDate(time);
+  if (typeof time === "number") {                       // intraday epoch
+    return tickMarkType >= 3 ? _istTime(d) : _istDateShort(d);
+  }
+  if (tickMarkType === 0) return String(d.getUTCFullYear());
+  if (tickMarkType === 1) return d.toLocaleDateString("en-IN", { month: "short", timeZone: "UTC" });
+  return _dateOnly(d);
+}
+
 // Fit all bars across the full chart width. fitContent() can get stuck at the
 // 0.5px minimum barSpacing when initChart ran while the Search page was hidden
 // (zero width), so we force an explicit logical range once layout has settled.
@@ -907,7 +945,8 @@ function initChart() {
     layout: { background: { color: "#12151c" }, textColor: "#8a93a6" },
     grid: { vertLines: { color: "#171b24" }, horzLines: { color: "#171b24" } },
     rightPriceScale: { borderColor: "#222835", scaleMargins: { top: 0.08, bottom: 0.26 } },
-    timeScale: { borderColor: "#222835", timeVisible: false, rightOffset: 3, barSpacing: 6 },
+    timeScale: { borderColor: "#222835", timeVisible: false, rightOffset: 3, barSpacing: 6, tickMarkFormatter: (t, tt) => fmtAxisTick(t, tt) },
+    localization: { timeFormatter: (t) => fmtBarTime(t) },
     crosshair: { mode: LightweightCharts.CrosshairMode.Normal },
     autoSize: true,
   });
@@ -939,7 +978,7 @@ function setLegend(c, emas, rsi) {
   if (!c) { $("chartLegend").innerHTML = ""; return; }
   const col = c.close >= c.open ? "#4ade80" : "#f87171";
   const b = (x) => `<b style="color:${col}">${fmt(x)}</b>`;
-  let h = `<span class="lg-d">${c.time}</span> O ${b(c.open)} H ${b(c.high)} L ${b(c.low)} C ${b(c.close)}`;
+  let h = `<span class="lg-d">${fmtBarTime(c.time)}</span> O ${b(c.open)} H ${b(c.high)} L ${b(c.low)} C ${b(c.close)}`;
   (emas || []).forEach((e) => { if (e && e.value != null) h += ` <span style="color:${e.color}">E${e.period} ${fmt(e.value)}</span>`; });
   if (rsi && rsi.value != null) h += ` <span style="color:${RSI_COLOR}">RSI ${Math.round(rsi.value * 10) / 10}${rsi.state ? " · " + rsi.state : ""}</span>`;
   $("chartLegend").innerHTML = h;
