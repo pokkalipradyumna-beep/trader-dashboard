@@ -2418,7 +2418,7 @@ if ($("globalSearch")) {
     }
   });
 }
-if ($("profileBtn")) $("profileBtn").addEventListener("click", () => showToast("Single-user app — your data stays in this browser.", "ok"));
+/* Profile button is handled by auth.js (opens the account panel). */
 
 /* ---------- toast + add-to-holdings (R-5) ---------- */
 function showToast(msg, kind) {
