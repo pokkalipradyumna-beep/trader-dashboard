@@ -3556,6 +3556,7 @@ if ($("outlookExplore")) $("outlookExplore").addEventListener("click", () => { c
 // Every piece of your data that lives only in this browser. Export/restore keeps
 // it safe (a browser clear wipes localStorage) and moves it between devices.
 const BACKUP_KEYS = ["holdings", "watch", "alerts", "settings", "cash", "compare", "emaCfg", "rsiCfg", "macdCfg", "bbCfg", "stCfg", "indProfiles", "taCfg", "pwCats"];
+window.INV_BACKUP_KEYS = BACKUP_KEYS;  // exposed so the cloud sync layer (data-sync.js) stays in step
 async function exportBackup() {
   const data = {};
   BACKUP_KEYS.forEach((k) => { try { const v = localStorage.getItem(k); if (v != null) data[k] = v; } catch (e) {} });
