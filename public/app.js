@@ -58,7 +58,7 @@ function renderState(el, o, retryFn) {
 let chart, candle, vol, l9, l21, l50, markersPrim, chartReady = false;
 let currentSym = null, currentTf = getSettings().defaultTf, lastCandle = null, emaAt = {}, lastStockData = null;
 const lastv = (a) => (a && a.length ? a[a.length - 1].value : null);
-const PAGE_TITLES = { home: "Markets", dashboard: "Portfolio", search: "Search", watchlist: "Watchlist", screeners: "Screener", alerts: "Alerts", reports: "Reports", journal: "Journal", compare: "Compare", settings: "Settings", coverage: "Coverage", health: "System Health" };
+const PAGE_TITLES = { home: "Markets", dashboard: "Portfolio", search: "Search", watchlist: "Watchlist", screeners: "Screener", alerts: "Alerts", reports: "Reports", journal: "Journal", compare: "Compare", research: "Research", settings: "Settings", coverage: "Coverage", health: "System Health" };
 function showPage(name) {
   document.querySelectorAll(".page").forEach((p) => p.classList.toggle("active", p.id === "page-" + name));
   document.querySelectorAll(".navlink,.side-link").forEach((b) => b.classList.toggle("active", b.dataset.page === name));
@@ -74,6 +74,7 @@ function showPage(name) {
   if (name === "journal") loadJournal();
   if (name === "compare") loadCompare();
   if (name === "settings") renderSettingsPage();
+  if (name === "research") renderResearchPage();
   if (name === "coverage") renderCoveragePage();
   if (name === "health") renderHealthPage();
   if (name === "commodities") loadCommoditiesPage();
@@ -87,6 +88,106 @@ document.addEventListener("click", (e) => {
   const b = e.target.closest("[data-page]");
   if (b && !b.classList.contains("side-link") && !b.classList.contains("navlink")) showPage(b.dataset.page);
 });
+
+/* ---------- Stock Research (H1/H2: 8-point fundamental due diligence) ----------
+   Reuses the research engine via /api/system/research/*. Keeps technical signal,
+   fundamental quality and research completeness as THREE separate judgments and
+   never presents missing data as positive evidence. */
+let _rschCoverage = null, _rschLoadedSym = null;
+async function renderResearchPage() {
+  const box = $("researchCoverage");
+  if (!_rschCoverage) {
+    box.innerHTML = '<div class="scanhint"><span class="spinner"></span>Loading research coverage…</div>';
+    try { _rschCoverage = await (await fetch("/api/system/research/coverage")).json(); }
+    catch (e) { box.innerHTML = '<div class="statebox">Could not load coverage. <button class="btn ghost" id="rschCovRetry">Retry</button></div>'; var rb = $("rschCovRetry"); if (rb) rb.onclick = () => { _rschCoverage = null; renderResearchPage(); }; return; }
+  }
+  renderCoverageTracker(_rschCoverage);
+}
+function _pct(n, d) { return d ? Math.round(100 * n / d) : 0; }
+function renderCoverageTracker(cov) {
+  const c = cov.counts || {}, U = cov.universe_size || 0;
+  const tile = (label, val, sub, cls) => `<div class="rsch-tile ${cls || ''}"><div class="rt-val">${val}</div><div class="rt-lbl">${label}</div>${sub ? `<div class="rt-sub">${sub}</div>` : ''}</div>`;
+  const researched = c.complete || 0;
+  const tiles =
+    tile("Researched", researched, _pct(researched, U) + "% of universe", "ok") +
+    tile("Partial", c.partial || 0, "", "warn") +
+    tile("Missing", c.missing || 0, _pct(c.missing, U) + "% no data", "muted") +
+    tile("Stale data", c.stale || 0, "", "warn") +
+    tile("Governance ⚠", c.governance_warnings || 0, "flagged", "danger");
+  const rows = (cov.rows || []).filter((r) => r.status === "complete");
+  const chips = rows.map((r) => `<button class="rsch-chip${r.governance ? ' gov' : ''}" data-rsch="${esc(r.symbol)}">${esc(r.symbol.replace('.NS', ''))}${r.governance ? ' ⚠' : ''}</button>`).join("");
+  $("researchCoverage").innerHTML =
+    `<div class="rsch-covhead"><b>Research Coverage Tracker</b> <span class="rsch-dim">${U} stocks · fundamentals as of ${esc(cov.fundamentals_as_of || '—')}${cov.fundamentals_stale ? ' · <span class="rt-stale">STALE</span>' : ''}</span></div>
+     <div class="rsch-tiles">${tiles}</div>
+     <div class="rsch-covnote">${esc(cov.note || '')}</div>
+     <div class="rsch-chips-lbl">Researched stocks (${rows.length}) — click to open a report:</div>
+     <div class="rsch-chips">${chips || '<span class="rsch-dim">None yet.</span>'}</div>`;
+}
+async function loadResearchStock(sym) {
+  if (!sym) return;
+  sym = /\./.test(sym) ? sym : sym + ".NS";
+  const box = $("researchReport");
+  box.innerHTML = '<div class="scanhint"><span class="spinner"></span>Researching ' + esc(sym.replace('.NS', '')) + '…</div>';
+  try {
+    const d = await (await fetch("/api/system/research/stock?symbol=" + encodeURIComponent(sym))).json();
+    if (d.error) { box.innerHTML = '<div class="statebox">' + esc(d.error) + '</div>'; return; }
+    renderResearchReport(d);
+    _rschLoadedSym = sym;
+    box.scrollIntoView({ behavior: "smooth", block: "start" });
+  } catch (e) { box.innerHTML = '<div class="statebox">Could not load the research report.</div>'; }
+}
+function _classBadge(c) { const m = { "RESEARCHED": "ok", "CHART-ONLY": "warn", "INSUFFICIENT RESEARCH": "muted" }; return `<span class="rsch-class ${m[c] || 'muted'}">${esc(c)}</span>`; }
+function _fundBadge(q) { const m = { PASS: "ok", NEAR: "warn", FAIL: "danger", NO_DATA: "muted" }; return `<span class="rsch-pill ${m[q] || 'muted'}">${esc(q)}</span>`; }
+function _techBadge(t) { const cls = /BUY/.test(t) ? "ok" : t === "HOLD" ? "info" : t === "SELL" ? "danger" : "muted"; return `<span class="rsch-pill ${cls}">${esc(t)}</span>`; }
+function _ptIcon(st) { return { verified: "✓", partial: "~", unavailable: "—", not_applicable: "N/A" }[st] || "—"; }
+function renderResearchReport(d) {
+  const s = d.sections, fa = s.final_assessment, ep = d.eight_point, src = d.sources || {};
+  const points = (ep.points || []).map((p) => {
+    const mets = (p.metrics || []).map((m) => {
+      if (!m.available) return `<span class="rm na">${esc(m.name.split(' (')[0])}: n/a</span>`;
+      const pc = m.pass === true ? "pass" : m.pass === false ? "fail" : "neutral";
+      return `<span class="rm ${pc}">${esc(m.name.split(' (')[0])}: <b>${esc(String(m.value))}${esc(m.unit || '')}</b>${m.thresh ? ` <i>(${esc(m.thresh)})</i>` : ''}</span>`;
+    }).join("");
+    return `<div class="rsch-pt st-${p.status}"><div class="rp-head"><span class="rp-ic st-${p.status}">${_ptIcon(p.status)}</span><b>${p.n}. ${esc(p.title)}</b><span class="rp-st">${esc(p.status.replace('_', ' '))}</span></div><div class="rp-mets">${mets || '<span class="rm na">not captured</span>'}</div>${p.note ? `<div class="rp-note">${esc(p.note)}</div>` : ''}</div>`;
+  }).join("");
+  const list = (arr) => (arr && arr.length) ? `<ul class="rsch-list">${arr.map((x) => `<li>${esc(x)}</li>`).join("")}</ul>` : `<div class="rsch-dim">None.</div>`;
+  const gov = s.management_governance || {}, tech = s.technical_setup || {}, bo = s.business_overview || {}, val = s.valuation || {};
+  $("researchReport").innerHTML = `
+  <div class="rsch-rpt">
+    <div class="rsch-rpt-head">
+      <div><h2>${esc(d.name)} <span class="rsch-dim">${esc(d.symbol.replace('.NS', ''))}</span></h2>
+        <div class="rsch-src">Source: ${esc(src.fundamentals || '—')} · as of ${esc(src.as_of || '—')}${src.age_days != null ? ` (${src.age_days}d)` : ''}${src.stale ? ' · <span class="rt-stale">STALE</span>' : ''}</div></div>
+      ${_classBadge(fa.classification)}
+    </div>
+    <div class="rsch-3way">
+      <div class="r3"><span class="r3-l">Technical signal</span>${_techBadge(fa.technical_signal)}</div>
+      <div class="r3"><span class="r3-l">Fundamental quality</span>${_fundBadge(fa.fundamental_quality)}</div>
+      <div class="r3"><span class="r3-l">Research completeness</span><span class="rsch-pill muted">${esc(fa.research_completeness)} · ${fa.research_completeness_pct}%</span></div>
+    </div>
+    <div class="rsch-reason">${esc(fa.reason)}</div>
+    ${fa.governance_warnings && fa.governance_warnings.length ? `<div class="rsch-gov">⚠ Governance: ${fa.governance_warnings.map(esc).join(' · ')}</div>` : ''}
+    <h3 class="rsch-h">Eight-point fundamental checklist</h3>
+    <div class="rsch-pts">${points}</div>
+    <div class="rsch-grid">
+      <div class="rsch-card"><h4>Business overview</h4>${bo.available ? `<div>${esc(bo.business_model || '')}</div><div class="rsch-dim">${esc(bo.competitive_position || '')}</div>` : `<div class="rsch-dim">${esc(bo.note || 'Not captured.')}</div>`}<div class="rsch-dim">Type: ${esc(bo.type || '—')}</div></div>
+      <div class="rsch-card"><h4>Management & governance</h4><div>Promoter holding: <b>${gov.promoter != null ? esc(String(gov.promoter)) + '%' : 'n/a'}</b></div><div>Promoter pledge: ${gov.pledge_pct != null ? '<b>' + esc(String(gov.pledge_pct)) + '%</b>' : '<span class="rsch-dim">unavailable</span>'}</div>${gov.warnings && gov.warnings.length ? `<div class="rsch-gov sm">⚠ ${gov.warnings.map(esc).join(' · ')}</div>` : '<div class="rsch-dim">No governance flags on file.</div>'}</div>
+      <div class="rsch-card"><h4>Valuation</h4>${val.weekly_engine_tag ? `<div>Weekly-engine tag: <b>${esc(val.weekly_engine_tag)}</b></div>` : ''}<div class="rsch-dim">${esc(val.note || 'See the valuation engine for the multi-model intrinsic value.')}</div></div>
+      <div class="rsch-card"><h4>Industry & peers</h4><div class="rsch-dim">${esc((s.industry_peers && s.industry_peers.note) || 'Peer comparison not supplied.')}</div></div>
+      <div class="rsch-card"><h4>Recent developments</h4><div class="rsch-dim">${esc((s.recent_developments && s.recent_developments.note) || 'Not supplied to this report.')}</div></div>
+      <div class="rsch-card"><h4>Technical setup</h4>${tech.available ? `<div>Weekly: <b>${esc(tech.weekly_action || '—')}</b> — ${esc(tech.headline || '')}</div><div class="rsch-dim">9/21 ${esc(tech.signal_9_21 || '—')} · 21/50 ${esc(tech.signal_21_50 || '—')}${tech.source ? ' · ' + esc(tech.source) : ''}</div>` : `<div class="rsch-dim">${esc(tech.note || 'Not supplied.')}</div>`}</div>
+    </div>
+    <div class="rsch-grid2">
+      <div class="rsch-card ok"><h4>Positive factors (${s.positive_factors.length})</h4>${list(s.positive_factors)}</div>
+      <div class="rsch-card danger"><h4>Negative factors (${s.negative_factors.length})</h4>${list(s.negative_factors)}</div>
+      <div class="rsch-card warn"><h4>Major risks (${s.major_risks.length})</h4>${list(s.major_risks)}</div>
+      <div class="rsch-card muted"><h4>Missing information (${s.missing_information.length})</h4>${list(s.missing_information)}</div>
+    </div>
+    <div class="rsch-foot">${esc(fa.note)}</div>
+  </div>`;
+}
+if ($("rschSym")) attachAutocomplete($("rschSym"), $("rschDrop"), (s) => { loadResearchStock(s.t); $("rschSym").value = ""; });
+if ($("refreshResearch")) $("refreshResearch").addEventListener("click", () => { _rschCoverage = null; renderResearchPage(); if (_rschLoadedSym) loadResearchStock(_rschLoadedSym); });
+document.addEventListener("click", (e) => { const b = e.target.closest("[data-rsch]"); if (b) loadResearchStock(b.getAttribute("data-rsch")); });
 
 /* ---------- chart + configurable EMAs (R-4) ---------- */
 const EMA_COLORS = ["#eab308", "#3b82f6", "#f97316"];

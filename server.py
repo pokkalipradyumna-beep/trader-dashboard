@@ -835,6 +835,20 @@ def _system_read(path, qs):
         rec = (md or {}).get("stocks", {}).get(sym) if md else None
         return {"generated": True, "stock": rec} if rec else {"symbol": sym, "generated": False,
                 "message": "No multi-indicator record for this symbol."}
+    # ---- Pre-recommendation research (H1/H2): 8-point checklist + report + coverage ----
+    if path == "/api/system/research/coverage":
+        from intel import research as _research
+        return _research.coverage_tracker()
+    if path == "/api/system/research/stock":
+        from intel import research as _research
+        sym = (qs.get("symbol") or [""])[0].strip()
+        if not sym:
+            return {"error": "missing symbol"}
+        try:
+            tech = engine.compute(sym)
+        except Exception:  # noqa: BLE001 — fundamentals still render without a live chart
+            tech = None
+        return _research.build_report(sym, technical=tech)
     # ---- Phase 6: System monitoring (read-only) ----
     if path == "/api/system/health":
         h = store.get_health() if store else None

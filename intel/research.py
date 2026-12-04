@@ -1,0 +1,437 @@
+#!/usr/bin/env python3
+"""Pre-recommendation research layer (H1 + H2).  Standard library only.
+
+Turns the curated fundamentals + the EXISTING engine outputs (weekly verdict,
+valuation, optional outlook/news) into:
+  * the full EIGHT-POINT fundamental checklist, each metric tagged
+    verified / unavailable / not_applicable  (missing data NEVER counts as pass);
+  * a structured per-stock RESEARCH REPORT (business, financials, governance,
+    valuation, peers, developments, +/- factors, risks, MISSING INFO, technical,
+    final assessment) with source + reporting period + freshness;
+  * a three-way TRANSPARENCY split: technical signal / fundamental quality /
+    final classification, keeping CHART-ONLY separate from RESEARCHED;
+  * a COVERAGE TRACKER over the whole universe.
+
+Honesty guarantees:
+  * No fabrication. A field that isn't in the curated data is reported
+    `unavailable`, never guessed and never treated as passing.
+  * This module READS the strategy engines; it never changes thresholds, EMA
+    settings, scoring weights or the recommendation logic.
+  * "Researched" requires real fundamental evidence; a bullish chart with no
+    fundamental data is labelled CHART-ONLY, not a researched recommendation.
+"""
+from __future__ import annotations
+
+import datetime as _dt
+import json
+import os
+
+import quality
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+ROOT = os.path.dirname(HERE)
+
+RESEARCH_VERSION = "research-v1.0"
+
+# A stock may be called "fundamentally researched" (not chart-only) when enough
+# of its APPLICABLE points carry real evidence: at least this fraction, and no
+# fewer than this many points. Relative, so banks (fewer applicable points) are
+# judged fairly. "Researched" means we have the evidence to judge it — it does
+# NOT mean the stock passed; a researched stock can still FAIL quality.
+RESEARCHED_FRACTION = 0.70
+MIN_RESEARCHED_POINTS = 4
+STALE_DAYS = 120   # curated fundamentals older than this are flagged stale
+
+
+def is_researched(ep, qs_available):
+    ap = ep.get("applicable") or 0
+    we = ep.get("with_evidence") or 0
+    return bool(qs_available and ap and we >= MIN_RESEARCHED_POINTS and (we / ap) >= RESEARCHED_FRACTION)
+
+
+# ── helpers ───────────────────────────────────────────────────────────────────
+def _has(f, *keys):
+    return all(f.get(k) is not None for k in keys)
+
+
+def _metric(name, value, thresh=None, passed=None, unit="", available=True):
+    return {"name": name, "value": value if available else None, "thresh": thresh,
+            "pass": (bool(passed) if (available and passed is not None) else None),
+            "unit": unit, "available": bool(available)}
+
+
+def _point(n, title, status, metrics, assessment, note=None, applicable=True):
+    return {"n": n, "title": title, "status": status, "applicable": applicable,
+            "metrics": metrics, "assessment": assessment, "note": note}
+
+
+# Businesses where an order book vs sales read is meaningful (point 6).
+_ORDERBOOK_TYPES = {"capgoods", "infra", "construction", "defence", "engineering", "epc"}
+
+
+def eight_point(symbol, fund, qscore=None):
+    """Evaluate the 8-point checklist from curated fundamentals ONLY.
+    `fund` is the companies[symbol] dict (or None). Missing => unavailable."""
+    f = fund or {}
+    is_bank = f.get("type") == "bank"
+    pts = []
+
+    # 1 — Business model & competitive position (qualitative; curated text)
+    bm, cp = f.get("business_model"), f.get("competitive_position")
+    if bm or cp:
+        pts.append(_point(1, "Business model & competitive position", "verified" if (bm and cp) else "partial",
+                          [_metric("Business model", bm, available=bool(bm)),
+                           _metric("Competitive position / moat", cp, available=bool(cp))],
+                          bm or cp))
+    else:
+        pts.append(_point(1, "Business model & competitive position", "unavailable",
+                          [_metric("Business model", None, available=False),
+                           _metric("Competitive position / moat", None, available=False)],
+                          "Not yet researched — needs the company's own description (annual report / investor presentation)."))
+
+    # 2 — Capital efficiency (ROE & ROCE; banks: ROE & NIM)
+    if is_bank:
+        m2 = [_metric("ROE", f.get("roe"), ">=15", (f.get("roe") or 0) >= 15, "%", _has(f, "roe")),
+              _metric("Net interest margin", f.get("nim"), ">=3", (f.get("nim") or 0) >= 3, "%", _has(f, "nim"))]
+        st = "verified" if _has(f, "roe", "nim") else ("partial" if (_has(f, "roe") or _has(f, "nim")) else "unavailable")
+        pts.append(_point(2, "ROE & net interest margin (bank)", st, m2, "Bank capital efficiency.", "ROCE not used for banks."))
+    else:
+        m2 = [_metric("ROE", f.get("roe"), ">=15", (f.get("roe") or 0) >= 15, "%", _has(f, "roe")),
+              _metric("ROCE", f.get("roce"), ">=15", (f.get("roce") or 0) >= 15, "%", _has(f, "roce"))]
+        st = "verified" if _has(f, "roe", "roce") else ("partial" if (_has(f, "roe") or _has(f, "roce")) else "unavailable")
+        pts.append(_point(2, "ROE & ROCE", st, m2, "Capital-efficiency gates (>=15%)."))
+
+    # 3 — Growth (non-bank: 3y revenue/net-profit/EPS; bank: deposit growth)
+    if is_bank:
+        m3 = [_metric("Deposit growth 3y", f.get("deposit_growth"), ">=10", (f.get("deposit_growth") or -99) >= 10, "%", _has(f, "deposit_growth"))]
+        st3 = "verified" if _has(f, "deposit_growth") else "unavailable"
+        pts.append(_point(3, "Deposit growth (bank)", st3, m3, "Franchise growth proxy for a bank.",
+                          "Revenue/EPS CAGR not the right growth read for banks."))
+    else:
+        m3 = [_metric("Revenue CAGR 3y", f.get("rev_cagr"), ">=10", (f.get("rev_cagr") or -99) >= 10, "%", _has(f, "rev_cagr")),
+              _metric("Net-profit CAGR 3y", f.get("profit_cagr"), ">=10", (f.get("profit_cagr") or -99) >= 10, "%", _has(f, "profit_cagr")),
+              _metric("EPS CAGR 3y", f.get("eps_cagr"), ">=10", (f.get("eps_cagr") or -99) >= 10, "%", _has(f, "eps_cagr"))]
+        avail3 = sum(x["available"] for x in m3)
+        st3 = "verified" if avail3 == 3 else ("partial" if avail3 else "unavailable")
+        note3 = None if _has(f, "eps_cagr") else "EPS growth not on file (only revenue & net-profit CAGR)."
+        pts.append(_point(3, "3-year revenue, net-profit & EPS growth", st3, m3, "Growth gates (>=10% CAGR).", note3))
+
+    # 4 — Balance-sheet safety (non-bank: D/E & interest coverage; bank: asset quality)
+    if is_bank:
+        m4 = [_metric("Gross NPA", f.get("gnpa"), "<=3", (f.get("gnpa") if f.get("gnpa") is not None else 99) <= 3, "%", _has(f, "gnpa")),
+              _metric("Net NPA", f.get("nnpa"), "<=1", (f.get("nnpa") if f.get("nnpa") is not None else 99) <= 1, "%", _has(f, "nnpa"))]
+        avail4 = sum(x["available"] for x in m4)
+        st4 = "verified" if avail4 == 2 else ("partial" if avail4 else "unavailable")
+        pts.append(_point(4, "Asset quality (bank: Gross/Net NPA)", st4, m4, "Loan-book health.",
+                          "D/E & interest coverage are not meaningful for a bank."))
+    else:
+        m4 = [_metric("Debt / Equity", f.get("de"), "<=1.0", (f.get("de") if f.get("de") is not None else 99) <= 1.0, "", _has(f, "de")),
+              _metric("Interest coverage", f.get("interest_coverage"), ">=3", (f.get("interest_coverage") or 0) >= 3, "x", _has(f, "interest_coverage"))]
+        avail4 = sum(x["available"] for x in m4)
+        st4 = "verified" if avail4 == 2 else ("partial" if avail4 else "unavailable")
+        note4 = None if _has(f, "interest_coverage") else "Interest coverage not on file."
+        pts.append(_point(4, "Debt/Equity & interest coverage", st4, m4, "Balance-sheet safety.", note4))
+
+    # 5 — Operating cash flow & cash conversion (not meaningful for banks)
+    if is_bank:
+        pts.append(_point(5, "Operating cash flow & cash conversion", "not_applicable",
+                          [_metric("Operating cash flow", None, available=False)],
+                          "Cash-flow statement is not read this way for a bank (asset quality covers it).",
+                          applicable=False))
+    else:
+        ocf = f.get("ocf_cr")
+        cc = f.get("cash_conversion")
+        fcf = f.get("fcf_positive")
+        m5 = [_metric("Operating cash flow", ocf, ">0", (ocf or 0) > 0, "cr", ocf is not None),
+              _metric("Cash conversion (OCF/EBITDA)", cc, ">=0.6", (cc or 0) >= 0.6, "x", cc is not None),
+              _metric("Free cash flow", ("positive" if fcf else "negative") if fcf is not None else None, ">0", fcf, "", fcf is not None)]
+        avail5 = sum(x["available"] for x in m5)
+        st5 = "verified" if (ocf is not None and cc is not None) else ("partial" if avail5 else "unavailable")
+        note5 = None if (ocf is not None and cc is not None) else "Only an FCF-positive flag on file; OCF value & cash-conversion ratio not yet captured."
+        pts.append(_point(5, "Operating cash flow & cash conversion", st5, m5, "Earnings quality / cash backing.", note5))
+
+    # 6 — Order book vs annual sales (only where relevant)
+    applicable6 = (f.get("type") in _ORDERBOOK_TYPES) or (f.get("order_book_cr") is not None)
+    if not applicable6:
+        pts.append(_point(6, "Order book vs annual sales", "not_applicable",
+                          [_metric("Order book / sales", None, available=False)],
+                          "Not a meaningful metric for this business type.", applicable=False))
+    else:
+        ob = f.get("order_book_cr")
+        obs = f.get("order_book_to_sales")
+        m6 = [_metric("Order book", ob, None, None, "cr", ob is not None),
+              _metric("Order book / annual sales", obs, ">=1.0", (obs or 0) >= 1.0, "x", obs is not None)]
+        st6 = "verified" if obs is not None else ("partial" if ob is not None else "unavailable")
+        pts.append(_point(6, "Order book vs annual sales", st6, m6,
+                          "Revenue visibility for an order-driven business.",
+                          None if obs is not None else "Order book not on file."))
+
+    # 7 — Valuation
+    m7 = [_metric("P/E", f.get("pe"), "<=35", (f.get("pe") if f.get("pe") is not None else 999) <= 35, "", _has(f, "pe")),
+          _metric("P/B", f.get("pb"), ("<=3.5" if is_bank else "<=6"),
+                  (f.get("pb") if f.get("pb") is not None else 999) <= (3.5 if is_bank else 6), "", _has(f, "pb"))]
+    if not is_bank:
+        ev = f.get("ev_ebitda")
+        m7.append(_metric("EV/EBITDA", ev, "<=18", (ev or 999) <= 18, "x", ev is not None))
+    avail7 = sum(x["available"] for x in m7)
+    st7 = "verified" if _has(f, "pe", "pb") else ("partial" if avail7 else "unavailable")
+    pts.append(_point(7, "Valuation", st7, m7, "Price vs fundamentals.",
+                      f.get("flag") if f.get("flag") else None))
+
+    # 8 — Promoter ownership, pledging & governance
+    pledge = f.get("pledge_pct")
+    gov = f.get("governance")
+    prom = f.get("promoter")
+    m8 = [_metric("Promoter holding", prom, (">=0 (bank)" if is_bank else ">=50"),
+                  (True if is_bank else (prom or 0) >= 50), "%", prom is not None),
+          _metric("Promoter pledge", pledge, "~0", (pledge is not None and pledge <= 1), "%", pledge is not None),
+          _metric("Governance review", gov, "clean", None, "", bool(gov))]
+    gov_from_flag = _governance_from_flag(f.get("flag"))
+    if gov_from_flag and not gov:
+        m8[2] = _metric("Governance review", gov_from_flag, "clean", False, "", True)
+    avail8 = sum(x["available"] for x in m8)
+    st8 = "verified" if (prom is not None and pledge is not None and (gov or gov_from_flag)) else ("partial" if avail8 else "unavailable")
+    note8 = None if pledge is not None else "Promoter pledge % not on file (treat as unknown, not zero)."
+    pts.append(_point(8, "Promoter ownership, pledging & governance", st8, m8,
+                      "Ownership alignment & governance.", note8))
+
+    verified = sum(1 for p in pts if p["status"] == "verified" and p["applicable"])
+    partial = sum(1 for p in pts if p["status"] == "partial" and p["applicable"])
+    applicable = sum(1 for p in pts if p["applicable"])
+    with_evidence = verified + partial
+    missing = [p["title"] for p in pts if p["status"] == "unavailable" and p["applicable"]]
+    return {"points": pts, "applicable": applicable, "verified": verified,
+            "partial": partial, "with_evidence": with_evidence, "missing": missing}
+
+
+def _governance_from_flag(flag):
+    if not flag:
+        return None
+    low = flag.lower()
+    hits = [w for w in ("governance", "pledge", "promoter", "related-party", "auditor",
+                        "nbfc", "interest-capitalisation", "capitalisation") if w in low]
+    return ("Flagged: " + flag) if hits else None
+
+
+def governance_warnings(symbol, fund):
+    f = fund or {}
+    w = []
+    g = _governance_from_flag(f.get("flag"))
+    if g:
+        w.append(g)
+    prom = f.get("promoter")
+    if prom is not None and f.get("type") != "bank" and prom < 50:
+        w.append("Promoter holding %.1f%% is below 50%% (less skin in the game)." % prom)
+    pl = f.get("pledge_pct")
+    if pl is not None and pl > 1:
+        w.append("Promoter pledge %.1f%% of holding." % pl)
+    if f.get("governance"):
+        w.append(str(f["governance"]))
+    return w
+
+
+def _freshness(as_of):
+    if not as_of:
+        return {"as_of": None, "age_days": None, "stale": True}
+    try:
+        d = _dt.date.fromisoformat(as_of)
+        age = (_dt.date.today() - d).days
+        return {"as_of": as_of, "age_days": age, "stale": age > STALE_DAYS}
+    except Exception:  # noqa: BLE001
+        return {"as_of": as_of, "age_days": None, "stale": True}
+
+
+# ── full per-stock research report (H2) ───────────────────────────────────────
+def build_report(symbol, technical=None, valuation=None, outlook=None, news=None, peers=None):
+    """Assemble the structured research report. `technical` is engine.compute()
+    output (optional); valuation/outlook/news/peers are optional existing-engine
+    outputs — each is marked UNAVAILABLE when not supplied (never fabricated)."""
+    symU = symbol.upper()
+    data = quality._load()
+    fund = (data.get("companies") or {}).get(symU)
+    qs = quality.score(symU)
+    fresh = _freshness(data.get("as_of"))
+    src = data.get("source")
+    ep = eight_point(symU, fund, qs)
+    gov_warn = governance_warnings(symU, fund)
+
+    name = (fund or {}).get("name") or (qs.get("name") if qs.get("available") else None) or symU.replace(".NS", "")
+
+    # positives / negatives / risks from what is actually known
+    positives, negatives, risks, missing = [], [], [], list(ep["missing"])
+    for p in ep["points"]:
+        if not p["applicable"]:
+            continue
+        for m in p["metrics"]:
+            if m["available"] and m["pass"] is True:
+                positives.append("%s: %s%s (vs %s)" % (m["name"], m["value"], m["unit"], m["thresh"]))
+            elif m["available"] and m["pass"] is False:
+                negatives.append("%s: %s%s (needs %s)" % (m["name"], m["value"], m["unit"], m["thresh"]))
+    for g in gov_warn:
+        risks.append("Governance: " + g)
+    if fresh["stale"]:
+        risks.append("Fundamental data is stale or undated (as_of %s) — re-verify against latest filings." % fresh["as_of"])
+    if (fund or {}).get("flag"):
+        risks.append(fund["flag"])
+
+    # ---- technical setup (read-only from the engine; never altered) ----
+    tech_block = {"available": False, "note": "Technical context not supplied to the report."}
+    tech_signal = None
+    if technical:
+        verdict = (technical.get("verdict") or {})
+        tech_signal = verdict.get("action")
+        tech_block = {"available": True,
+                      "weekly_action": verdict.get("action"), "headline": verdict.get("headline"),
+                      "signal_9_21": (technical.get("signal_9_21") or {}).get("regime"),
+                      "signal_21_50": (technical.get("signal_21_50") or {}).get("regime"),
+                      "confluence": technical.get("confluence"),
+                      "price": technical.get("price"), "as_of": technical.get("as_of"),
+                      "source": technical.get("source")}
+
+    # ---- valuation (reuse valuation.py output if supplied) ----
+    val_block = {"available": bool(valuation), "data": valuation} if valuation else {
+        "available": False, "note": "Multi-model intrinsic value not supplied (see valuation engine)."}
+    if qs.get("available"):
+        val_block["weekly_engine_tag"] = qs.get("valuation")  # CHEAP/FAIR/EXPENSIVE
+
+    # ---- three-way transparency split ----
+    fundamental_quality = qs.get("quality") if qs.get("available") else "NO_DATA"
+    completeness_pct = round(100 * ep["with_evidence"] / ep["applicable"]) if ep["applicable"] else 0
+    researched = is_researched(ep, qs.get("available"))
+    if not researched:
+        classification = "CHART-ONLY" if tech_signal in ("BUY", "STRONG BUY", "HOLD") else "INSUFFICIENT RESEARCH"
+        class_reason = ("Only %d/%d fundamental points carry evidence (need >= %d%% of applicable points) — "
+                        "this is a chart observation, NOT a fundamentally-researched recommendation."
+                        % (ep["with_evidence"], ep["applicable"], round(RESEARCHED_FRACTION * 100)))
+    else:
+        classification = "RESEARCHED"
+        class_reason = ("%d/%d fundamental points researched; technical signal and fundamental quality shown separately below."
+                        % (ep["with_evidence"], ep["applicable"]))
+
+    final_assessment = {
+        "technical_signal": tech_signal or "not supplied",
+        "fundamental_quality": fundamental_quality,
+        "research_completeness": "%d/%d points" % (ep["with_evidence"], ep["applicable"]),
+        "research_completeness_pct": completeness_pct,
+        "classification": classification,
+        "reason": class_reason,
+        "governance_warnings": gov_warn,
+        "note": "Technical signal, fundamental quality and research completeness are SEPARATE judgments. "
+                "A bullish chart without fundamental research is never a researched recommendation. "
+                "Not investment advice.",
+    }
+
+    return {
+        "symbol": symU, "name": name, "research_version": RESEARCH_VERSION,
+        "generated_at": _dt.datetime.now(_dt.timezone.utc).replace(microsecond=0).isoformat(),
+        "sources": {"fundamentals": src, "as_of": fresh["as_of"], "age_days": fresh["age_days"],
+                    "stale": fresh["stale"],
+                    "note": "Curated from company filings/screener (manual, periodic) — NOT independently re-verified and NOT live."},
+        "sections": {
+            "business_overview": _section_business(fund, ep),
+            "financial_health": _section_financials(ep),
+            "management_governance": {"promoter": (fund or {}).get("promoter"),
+                                      "pledge_pct": (fund or {}).get("pledge_pct"),
+                                      "governance": (fund or {}).get("governance"),
+                                      "warnings": gov_warn,
+                                      "available": bool((fund or {}).get("promoter") is not None or gov_warn),
+                                      "missing": [] if (fund or {}).get("pledge_pct") is not None else ["promoter pledge %", "board/auditor governance review"]},
+            "valuation": val_block,
+            "industry_peers": peers or {"available": False, "note": "Peer comparison not supplied — needs a peer set per sector."},
+            "recent_developments": news or {"available": False, "note": "Recent filings/news not supplied to this report."},
+            "positive_factors": positives,
+            "negative_factors": negatives,
+            "major_risks": risks,
+            "missing_information": missing + ([] if tech_block["available"] else ["technical setup"]),
+            "technical_setup": tech_block,
+            "final_assessment": final_assessment,
+        },
+        "eight_point": ep,
+    }
+
+
+def _section_business(fund, ep):
+    p1 = ep["points"][0]
+    return {"business_model": (fund or {}).get("business_model"),
+            "competitive_position": (fund or {}).get("competitive_position"),
+            "type": (fund or {}).get("type"),
+            "available": p1["status"] in ("verified", "partial"),
+            "note": None if p1["status"] in ("verified", "partial")
+            else "Business model not yet captured from filings."}
+
+
+def _section_financials(ep):
+    out = {}
+    for n in (2, 3, 4, 5):
+        p = ep["points"][n - 1]
+        out[p["title"]] = {"status": p["status"],
+                           "metrics": [m for m in p["metrics"]], "note": p["note"]}
+    return out
+
+
+# ── coverage tracker (Priority 4) ─────────────────────────────────────────────
+def coverage_tracker(universe=None):
+    data = quality._load()
+    companies = data.get("companies") or {}
+    fresh = _freshness(data.get("as_of"))
+    if universe is None:
+        universe = _load_universe()
+    complete = partial = missing = stale = gov = 0
+    rows = []
+    for sym in universe:
+        fund = companies.get(sym)
+        if not fund:
+            missing += 1
+            rows.append({"symbol": sym, "status": "missing", "points": 0, "governance": False})
+            continue
+        ep = eight_point(sym, fund)
+        gw = governance_warnings(sym, fund)
+        if gw:
+            gov += 1
+        if fresh["stale"]:
+            stale += 1
+        if is_researched(ep, True):
+            complete += 1
+            status = "complete"
+        else:
+            partial += 1
+            status = "partial"
+        rows.append({"symbol": sym, "status": status, "points": ep["with_evidence"],
+                     "applicable": ep["applicable"], "governance": bool(gw)})
+    return {"generated_at": _dt.datetime.now(_dt.timezone.utc).replace(microsecond=0).isoformat(),
+            "research_version": RESEARCH_VERSION,
+            "universe_size": len(universe),
+            "fundamentals_as_of": fresh["as_of"], "fundamentals_stale": fresh["stale"],
+            "counts": {"complete": complete, "partial": partial, "missing": missing,
+                       "stale": stale if fresh["stale"] else 0, "governance_warnings": gov},
+            "researched_fraction": RESEARCHED_FRACTION,
+            "rows": rows,
+            "note": "Complete = >= %d%% of applicable 8-point checks carry evidence (min %d points). "
+                    "Missing = no curated fundamentals on file. No data is ever treated as passing."
+                    % (round(RESEARCHED_FRACTION * 100), MIN_RESEARCHED_POINTS)}
+
+
+def _load_universe():
+    for p in (os.path.join(ROOT, "data", "universe.json"),):
+        try:
+            with open(p, encoding="utf-8") as f:
+                d = json.load(f)
+            syms = d.get("symbols") or d.get("stocks") or (d if isinstance(d, list) else [])
+            out = []
+            for s in syms:
+                out.append(s if isinstance(s, str) else (s.get("symbol") or s.get("t")))
+            return [s for s in out if s]
+        except Exception:  # noqa: BLE001
+            continue
+    return list((quality._load().get("companies") or {}).keys())
+
+
+if __name__ == "__main__":
+    import sys
+    sym = sys.argv[1] if len(sys.argv) > 1 else "RELIANCE.NS"
+    try:
+        import engine
+        tech = engine.compute(sym)
+    except Exception:  # noqa: BLE001
+        tech = None
+    print(json.dumps(build_report(sym, technical=tech), indent=2, default=str))

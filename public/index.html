@@ -32,6 +32,7 @@
         <button class="side-link" data-page="watchlist"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 3h12v18l-6-4-6 4V3z"/></svg><span>Watchlist</span></button>
         <button class="side-link" data-page="commodities"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="8"/><path d="M12 7v10M9 9.5h4.5a1.5 1.5 0 0 1 0 3H9h4.5a1.5 1.5 0 0 1 0 3H9"/></svg><span>Commodities</span></button>
         <button class="side-link" data-page="compare"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 20V6M4 6l4-3 8 3 4-3v14l-4 3-8-3-4 3"/><path d="M8 3v14M16 6v14"/></svg><span>Compare</span><span class="nav-badge hidden" id="cmpNavBadge"></span></button>
+        <button class="side-link" data-page="research"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 3h6l1 2h2a2 2 0 0 1 2 2v11a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2h2z"/><path d="M9.5 12l1.8 1.8L15 10"/></svg><span>Research</span></button>
         <div class="nav-group">Manage</div>
         <button class="side-link" data-page="dashboard"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 21h18"/><path d="M5 21V8l5-4 5 4"/><path d="M15 21V12l4-2v11"/></svg><span>Portfolio</span></button>
         <button class="side-link" data-page="alerts"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 9a6 6 0 1 1 12 0c0 5 2 6 2 6H4s2-1 2-6z"/><path d="M10 20a2 2 0 0 0 4 0"/></svg><span>Alerts</span></button>
@@ -302,6 +303,23 @@
             <div><h1>Compare stocks</h1><p class="sub">Put 2–5 stocks side by side — price, the weekly signal, EMAs, quality and valuation.</p></div>
           </div>
           <div id="compareBody"></div>
+        </section>
+
+        <!-- STOCK RESEARCH (H1/H2 — fundamental due diligence) -->
+        <section id="page-research" class="page">
+          <div class="pagehead">
+            <div><h1>Stock Research</h1><p class="sub">Eight-point fundamental due diligence, kept separate from the chart signal. Research completeness is not investment quality — and nothing here is advice.</p></div>
+            <button id="refreshResearch" class="btn ghost">↻ Refresh</button>
+          </div>
+          <div id="researchCoverage"><div class="scanhint"><span class="spinner"></span>Loading research coverage…</div></div>
+          <div class="rsch-searchwrap">
+            <div class="topsearch rsch-search">
+              <svg class="ts-ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="7"/><path d="m21 21-4-4"/></svg>
+              <input id="rschSym" class="ts-input" placeholder="Research a stock — name or symbol (e.g. Cummins, ICICI)…" autocomplete="off" aria-label="Research a stock" />
+              <div id="rschDrop" class="dropdown hidden"></div>
+            </div>
+          </div>
+          <div id="researchReport"></div>
         </section>
 
         <!-- COVERAGE (Trader Intelligence — Phase 1) -->
