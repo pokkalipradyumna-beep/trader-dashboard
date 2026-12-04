@@ -108,20 +108,28 @@ function renderCoverageTracker(cov) {
   const c = cov.counts || {}, U = cov.universe_size || 0;
   const tile = (label, val, sub, cls) => `<div class="rsch-tile ${cls || ''}"><div class="rt-val">${val}</div><div class="rt-lbl">${label}</div>${sub ? `<div class="rt-sub">${sub}</div>` : ''}</div>`;
   const researched = c.complete || 0;
+  const suppOnly = c.supplementary || 0, scanned = c.scanned != null ? c.scanned : (U - (c.no_data || 0));
   const tiles =
-    tile("Researched", researched, _pct(researched, U) + "% of universe", "ok") +
-    tile("Partial", c.partial || 0, "", "warn") +
-    tile("Missing", c.missing || 0, _pct(c.missing, U) + "% no data", "muted") +
+    tile("Scanned", scanned, (cov.coverage_pct != null ? cov.coverage_pct : _pct(scanned, U)) + "% of universe", "info") +
+    tile("Researched", researched, _pct(researched, U) + "% verified", "ok") +
+    tile("Supplementary", suppOnly, "unverified (Yahoo)", "warn") +
+    tile("No data", c.no_data != null ? c.no_data : (c.missing || 0), _pct(c.no_data != null ? c.no_data : c.missing, U) + "% of universe", "muted") +
     tile("Stale data", c.stale || 0, "", "warn") +
     tile("Governance ⚠", c.governance_warnings || 0, "flagged", "danger");
   const rows = (cov.rows || []).filter((r) => r.status === "complete");
   const chips = rows.map((r) => `<button class="rsch-chip${r.governance ? ' gov' : ''}" data-rsch="${esc(r.symbol)}">${esc(r.symbol.replace('.NS', ''))}${r.governance ? ' ⚠' : ''}</button>`).join("");
+  const suppRows = (cov.rows || []).filter((r) => r.status === "missing" && r.supplementary);
+  const suppChips = suppRows.map((r) => `<button class="rsch-chip supp" data-rsch="${esc(r.symbol)}" title="${r.supplementary_metrics} supplementary metrics (unverified)">${esc(r.symbol.replace('.NS', ''))} <span class="rsch-chip-n">${r.supplementary_metrics}</span></button>`).join("");
+  const sb = cov.supplementary;
   $("researchCoverage").innerHTML =
     `<div class="rsch-covhead"><b>Research Coverage Tracker</b> <span class="rsch-dim">${U} stocks · fundamentals as of ${esc(cov.fundamentals_as_of || '—')}${cov.fundamentals_stale ? ' · <span class="rt-stale">STALE</span>' : ''}</span></div>
      <div class="rsch-tiles">${tiles}</div>
      <div class="rsch-covnote">${esc(cov.note || '')}</div>
-     <div class="rsch-chips-lbl">Researched stocks (${rows.length}) — click to open a report:</div>
-     <div class="rsch-chips">${chips || '<span class="rsch-dim">None yet.</span>'}</div>`;
+     <div class="rsch-chips-lbl">Researched stocks — verified/curated (${rows.length}) — click to open a report:</div>
+     <div class="rsch-chips">${chips || '<span class="rsch-dim">None yet.</span>'}</div>
+     ${sb ? `<div class="rsch-chips-lbl" style="margin-top:14px">Supplementary data — <span class="rt-stale">UNVERIFIED</span> ${esc(sb.source || '')} (${suppRows.length}) — context only, not researched:</div>
+     <div class="rsch-chips">${suppChips || '<span class="rsch-dim">Run the Layer 1 scan to populate.</span>'}</div>
+     <div class="rsch-covnote">${esc(sb.note || '')}${sb.failures ? ` · ${sb.failures} not covered (${sb.not_found || 0} renamed/delisted)` : ''}</div>` : ''}`;
 }
 async function loadResearchStock(sym) {
   if (!sym) return;
@@ -152,6 +160,14 @@ function renderResearchReport(d) {
   }).join("");
   const list = (arr) => (arr && arr.length) ? `<ul class="rsch-list">${arr.map((x) => `<li>${esc(x)}</li>`).join("")}</ul>` : `<div class="rsch-dim">None.</div>`;
   const gov = s.management_governance || {}, tech = s.technical_setup || {}, bo = s.business_overview || {}, val = s.valuation || {};
+  const sup = s.supplementary_data || {};
+  const supCard = sup.available
+    ? `<div class="rsch-supp">
+         <div class="rsch-supp-head"><b>Supplementary data</b> <span class="rt-stale">UNVERIFIED</span> <span class="rsch-dim">${esc(sup.source || '')} · ${esc(sup.reporting_period || sup.retrieved_at || '')} · ${sup.metrics_present} metrics</span></div>
+         <div class="rsch-supp-grid">${(sup.metrics || []).map((m) => `<span class="rm neutral">${esc(m.key)}: <b>${esc(String(m.value))}${esc(m.unit || '')}</b></span>`).join("")}</div>
+         <div class="rsch-foot">${esc(sup.note || '')}</div>
+       </div>`
+    : `<div class="rsch-supp"><div class="rsch-supp-head"><b>Supplementary data</b> <span class="rsch-dim">— ${esc(sup.note || 'none')}</span></div></div>`;
   $("researchReport").innerHTML = `
   <div class="rsch-rpt">
     <div class="rsch-rpt-head">
@@ -182,6 +198,7 @@ function renderResearchReport(d) {
       <div class="rsch-card warn"><h4>Major risks (${s.major_risks.length})</h4>${list(s.major_risks)}</div>
       <div class="rsch-card muted"><h4>Missing information (${s.missing_information.length})</h4>${list(s.missing_information)}</div>
     </div>
+    ${supCard}
     <div class="rsch-foot">${esc(fa.note)}</div>
   </div>`;
 }

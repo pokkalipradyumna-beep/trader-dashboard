@@ -42,6 +42,28 @@ RESEARCHED_FRACTION = 0.70
 MIN_RESEARCHED_POINTS = 4
 STALE_DAYS = 120   # curated fundamentals older than this are flagged stale
 
+# Option A · Layer 1: SUPPLEMENTARY (Yahoo) data is an OVERLAY only. It raises
+# coverage/availability and powers a per-stock supplementary view, but it NEVER
+# makes a stock count as RESEARCHED (that needs verified/manual evidence) and it
+# never feeds the quality gates or the recommendation path.
+_SUPP = None
+
+
+def _load_supplementary():
+    global _SUPP
+    if _SUPP is None:
+        try:
+            from intel.store import JsonFileStore
+            _SUPP = JsonFileStore().get_fundamentals_fetch() or {}
+        except Exception:  # noqa: BLE001 — absent file => no supplementary layer
+            _SUPP = {}
+    return _SUPP
+
+
+def _supp_record(symbol):
+    rec = (_load_supplementary().get("stocks") or {}).get(symbol.upper())
+    return rec if (rec and rec.get("ok")) else None
+
 
 def is_researched(ep, qs_available):
     ap = ep.get("applicable") or 0
@@ -254,6 +276,7 @@ def build_report(symbol, technical=None, valuation=None, outlook=None, news=None
     src = data.get("source")
     ep = eight_point(symU, fund, qs)
     gov_warn = governance_warnings(symU, fund)
+    supp = _supp_record(symU)
 
     name = (fund or {}).get("name") or (qs.get("name") if qs.get("available") else None) or symU.replace(".NS", "")
 
@@ -316,9 +339,11 @@ def build_report(symbol, technical=None, valuation=None, outlook=None, news=None
         "classification": classification,
         "reason": class_reason,
         "governance_warnings": gov_warn,
+        "supplementary_metrics": (supp.get("metrics_present") if supp else 0),
         "note": "Technical signal, fundamental quality and research completeness are SEPARATE judgments. "
                 "A bullish chart without fundamental research is never a researched recommendation. "
-                "Not investment advice.",
+                "Supplementary (Yahoo) data, where shown, is unverified and NEVER upgrades this "
+                "classification. Not investment advice.",
     }
 
     return {
@@ -344,9 +369,41 @@ def build_report(symbol, technical=None, valuation=None, outlook=None, news=None
             "major_risks": risks,
             "missing_information": missing + ([] if tech_block["available"] else ["technical setup"]),
             "technical_setup": tech_block,
+            "supplementary_data": _section_supplementary(supp),
             "final_assessment": final_assessment,
         },
         "eight_point": ep,
+    }
+
+
+def _section_supplementary(supp):
+    """Layer 1 overlay for the report: the Yahoo metrics, each tagged
+    SUPPLEMENTARY with its period. Explicitly NOT verified, never a gate input."""
+    sup = _load_supplementary()
+    if not supp:
+        return {"available": False,
+                "note": ("No supplementary data collected for this stock "
+                         "(not covered by the Yahoo feed, or the Layer 1 scan has not run)."
+                         if sup else "Layer 1 supplementary scan has not been run yet.")}
+    metrics = []
+    for key, m in (supp.get("metrics") or {}).items():
+        metrics.append({"key": key, "value": m.get("value"), "unit": m.get("unit"),
+                        "period": m.get("period"), "field": m.get("field")})
+    metrics.sort(key=lambda x: x["key"])
+    return {
+        "available": True,
+        "reliability": supp.get("reliability") or "SUPPLEMENTARY",
+        "source": sup.get("provider"),
+        "source_url": supp.get("source_url"),
+        "retrieved_at": supp.get("retrieved_at"),
+        "reporting_period": supp.get("period"),
+        "metrics_present": supp.get("metrics_present", 0),
+        "metrics": metrics,
+        "caveats": sup.get("caveats") or [],
+        "note": "SUPPLEMENTARY third-party data (Yahoo quoteSummary): delayed, unverified, "
+                "not reconciled to official filings, not for redistribution. Shown for context "
+                "only. It does NOT count as research and does NOT affect the 8-point checklist, "
+                "the quality gates or any recommendation.",
     }
 
 
@@ -376,13 +433,26 @@ def coverage_tracker(universe=None):
     fresh = _freshness(data.get("as_of"))
     if universe is None:
         universe = _load_universe()
+    supp = _load_supplementary()
+    supp_stocks = supp.get("stocks") or {}
     complete = partial = missing = stale = gov = 0
+    supp_available = supp_only = truly_no_data = 0
     rows = []
     for sym in universe:
         fund = companies.get(sym)
+        sr = supp_stocks.get(sym.upper())
+        supp_n = sr.get("metrics_present", 0) if (sr and sr.get("ok")) else 0
+        if supp_n:
+            supp_available += 1
         if not fund:
             missing += 1
-            rows.append({"symbol": sym, "status": "missing", "points": 0, "governance": False})
+            if supp_n:
+                supp_only += 1
+            else:
+                truly_no_data += 1
+            rows.append({"symbol": sym, "status": "missing", "points": 0, "governance": False,
+                         "supplementary_metrics": supp_n,
+                         "supplementary": bool(supp_n)})
             continue
         ep = eight_point(sym, fund)
         gw = governance_warnings(sym, fund)
@@ -397,17 +467,34 @@ def coverage_tracker(universe=None):
             partial += 1
             status = "partial"
         rows.append({"symbol": sym, "status": status, "points": ep["with_evidence"],
-                     "applicable": ep["applicable"], "governance": bool(gw)})
+                     "applicable": ep["applicable"], "governance": bool(gw),
+                     "supplementary_metrics": supp_n, "supplementary": bool(supp_n)})
+    scanned = len(universe) - truly_no_data
+    sc = supp.get("counts") or {}
     return {"generated_at": _dt.datetime.now(_dt.timezone.utc).replace(microsecond=0).isoformat(),
             "research_version": RESEARCH_VERSION,
             "universe_size": len(universe),
             "fundamentals_as_of": fresh["as_of"], "fundamentals_stale": fresh["stale"],
             "counts": {"complete": complete, "partial": partial, "missing": missing,
-                       "stale": stale if fresh["stale"] else 0, "governance_warnings": gov},
+                       "stale": stale if fresh["stale"] else 0, "governance_warnings": gov,
+                       # supplementary overlay (Layer 1) — never counts as researched
+                       "supplementary": supp_only, "supplementary_total": supp_available,
+                       "scanned": scanned, "no_data": truly_no_data},
+            "coverage_pct": round(100.0 * scanned / len(universe)) if universe else 0,
+            "supplementary": {
+                "source": supp.get("provider"),
+                "reliability": supp.get("reliability"),
+                "as_of": supp.get("generated_at"),
+                "failures": (supp.get("counts") or {}).get("failed"),
+                "not_found": sc.get("not_found"), "feed_failures": sc.get("feed_failures"),
+                "note": "SUPPLEMENTARY (Yahoo, unverified, delayed) — shown for context, "
+                        "NEVER counted as researched and NEVER fed to the gates or recommendations.",
+            } if supp else None,
             "researched_fraction": RESEARCHED_FRACTION,
             "rows": rows,
-            "note": "Complete = >= %d%% of applicable 8-point checks carry evidence (min %d points). "
-                    "Missing = no curated fundamentals on file. No data is ever treated as passing."
+            "note": "Complete = >= %d%% of applicable 8-point checks carry VERIFIED/curated evidence "
+                    "(min %d points). Missing = no curated fundamentals on file. Supplementary = "
+                    "unverified Yahoo data only (never counted as researched). No data is ever treated as passing."
                     % (round(RESEARCHED_FRACTION * 100), MIN_RESEARCHED_POINTS)}
 
 

@@ -205,6 +205,19 @@ class JsonFileStore(Store):
     def put_fundamentals_coverage(self, data):
         self._atomic_write(os.path.join(self.root, "fundamentals_coverage.json"), data)
 
+    # ---- Option A · Layer 1: supplementary fundamentals fetch (single file + state) ----
+    def get_fundamentals_fetch(self):
+        return self._read(os.path.join(self.root, "fundamentals_fetch.json"))
+
+    def put_fundamentals_fetch(self, data):
+        self._atomic_write(os.path.join(self.root, "fundamentals_fetch.json"), data)
+
+    def get_fundamentals_fetch_state(self):
+        return self._read(os.path.join(self.root, "fundamentals_fetch_state.json"))
+
+    def put_fundamentals_fetch_state(self, data):
+        self._atomic_write(os.path.join(self.root, "fundamentals_fetch_state.json"), data)
+
     # ---- Phase 7: final audit (single derived file) ----
     def get_final_audit(self):
         return self._read(os.path.join(self.root, "final_audit.json"))

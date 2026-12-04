@@ -1494,6 +1494,12 @@ html, body { max-width: 100%; overflow-x: hidden; }
 .rsch-chips{display:flex;flex-wrap:wrap;gap:7px;margin-bottom:8px}
 .rsch-chip{background:var(--surface2);border:1px solid var(--line);color:var(--txt);border-radius:20px;padding:5px 12px;font-size:12px;font-weight:600;cursor:pointer}
 .rsch-chip:hover{border-color:var(--accent)} .rsch-chip.gov{border-color:rgba(245,158,11,.5)}
+.rsch-chip.supp{border-style:dashed;border-color:rgba(245,158,11,.4);color:var(--dim)}
+.rsch-chip.supp:hover{border-color:rgba(245,158,11,.8);color:var(--txt)}
+.rsch-chip-n{display:inline-block;background:rgba(245,158,11,.18);color:#f59e0b;border-radius:10px;padding:0 6px;font-size:10px;margin-left:3px}
+.rsch-supp{margin-top:14px;border:1px dashed rgba(245,158,11,.4);border-radius:var(--r-lg,10px);padding:12px 14px;background:rgba(245,158,11,.04)}
+.rsch-supp-head{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:8px;font-size:14px}
+.rsch-supp-grid{display:flex;flex-wrap:wrap;gap:6px}
 .rsch-searchwrap{margin:18px 0 10px} .rsch-search{max-width:520px;position:relative}
 .rsch-rpt{background:var(--surface);border:1px solid var(--line);border-radius:var(--r-lg);padding:20px;margin-top:6px}
 .rsch-rpt-head{display:flex;justify-content:space-between;align-items:flex-start;gap:12px;flex-wrap:wrap}
