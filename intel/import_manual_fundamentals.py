@@ -34,7 +34,11 @@ from intel.scan_universe import _load_universe  # noqa: E402
 DEFAULT_CSV = os.path.join(ROOT, "data", "manual", "fundamentals_template.csv")
 OUT = os.path.join(ROOT, "data", "manual", "fundamentals_extra.json")
 METRIC_KEYS = [k for k in fd.METRICS]
-META = ["name", "sector_model", "source_name", "source_url", "period", "retrieved_on"]
+META = ["name", "sector_model", "reliability", "source_name", "source_url", "period", "retrieved_on"]
+
+# Reliability tiers (brief §4). A row's tier is how good its WORST relevant source
+# is; it is recorded per row and NEVER upgraded automatically.
+RELIABILITY_TIERS = ("VERIFIED_FILING", "RELIABLE", "SUPPLEMENTARY")
 
 
 def _parse_cell(key, raw):
@@ -97,8 +101,14 @@ def import_rows(rows, universe_syms, primary_syms):
         sector = (row.get("sector_model") or "").strip()
         if sector not in fd.SECTOR_MODELS:
             problems.append("sector_model must be one of %s" % ", ".join(sorted(fd.SECTOR_MODELS)))
-        if not (row.get("source_name") or "").strip() and not (row.get("source_url") or "").strip():
+        reliability = (row.get("reliability") or "").strip().upper() or "RELIABLE"
+        if reliability not in RELIABILITY_TIERS:
+            problems.append("reliability must be one of %s" % ", ".join(RELIABILITY_TIERS))
+        has_url = bool((row.get("source_url") or "").strip())
+        if not (row.get("source_name") or "").strip() and not has_url:
             problems.append("source_name or source_url required")
+        if reliability == "VERIFIED_FILING" and not has_url:
+            problems.append("VERIFIED_FILING requires a source_url (the official filing link)")
         if not (row.get("period") or "").strip():
             problems.append("period required")
         if not _valid_date((row.get("retrieved_on") or "").strip()):
@@ -112,7 +122,8 @@ def import_rows(rows, universe_syms, primary_syms):
         rec["_source"] = {"source_name": (row.get("source_name") or "").strip(),
                           "source_url": (row.get("source_url") or "").strip(),
                           "period": row["period"].strip(),
-                          "retrieved_on": row["retrieved_on"].strip()}
+                          "retrieved_on": row["retrieved_on"].strip(),
+                          "reliability": reliability}
         if cell_errors:
             rec["_cell_errors"] = cell_errors
         companies[sym] = rec
@@ -131,8 +142,10 @@ def main():
     out = {"generated_at": _now_iso(), "source_file": os.path.relpath(path, ROOT),
            "rows_read": len(rows), "accepted": len(companies),
            "not_filled": len(not_filled), "rejected": rejected, "companies": companies,
-           "note": "Manual rows. Each value's source, period and retrieval date are per row. "
-                   "Not independently verified."}
+           "reliability_tiers": list(RELIABILITY_TIERS),
+           "note": "Manual/official rows. Each value carries source, period, retrieval date and a "
+                   "reliability tier (VERIFIED_FILING / RELIABLE / SUPPLEMENTARY). A VERIFIED_FILING "
+                   "row must link the official filing. Tiers are never auto-upgraded; blanks stay missing."}
     os.makedirs(os.path.dirname(OUT), exist_ok=True)
     tmp = OUT + ".tmp"
     with open(tmp, "w", encoding="utf-8") as f:

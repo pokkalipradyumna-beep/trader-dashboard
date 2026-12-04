@@ -47,11 +47,22 @@ METRICS = {
     "nim":           {"label": "Net interest margin (%)", "rule": (">=", 3), "range": (-5, 15)},
     "deposit_growth": {"label": "Deposit growth 3y (%)", "rule": (">=", 10), "range": (-100, 300)},
     "car":           {"label": "Capital adequacy (%)", "rule": None, "range": (0, 60)},
+    # Sector-specific metrics for the expanded universe (reported, mostly not gated
+    # since we have no calibrated thresholds — honesty over false precision).
+    "aum_cr":        {"label": "Assets under management (Rs cr)", "rule": None, "range": (0, 100000000)},
+    "solvency_ratio": {"label": "Solvency ratio (x)", "rule": (">=", 1.5), "range": (0, 20)},
+    "vnb_margin":    {"label": "VNB margin (%)", "rule": None, "range": (-50, 100)},
+    "combined_ratio": {"label": "Combined ratio (%)", "rule": None, "range": (0, 300)},
+    "sssg":          {"label": "Same-store sales growth (%)", "rule": None, "range": (-100, 300)},
+    "arpu":          {"label": "ARPU (Rs)", "rule": None, "range": (0, 100000)},
+    "order_book_to_sales": {"label": "Order book / annual sales (x)", "rule": (">=", 1.0), "range": (0, 50)},
 }
 
 # Sector models: which metrics apply. Anything not listed is NOT APPLICABLE.
 NONBANK_CORE = ["roe", "roce", "rev_cagr", "profit_cagr", "de", "fcf_positive", "pe", "pb", "promoter"]
+ORDERBOOK = ["order_book_cr", "order_book_to_sales"]
 SECTOR_MODELS = {
+    # ---- original 11 (unchanged) ----
     "bank": ["roe", "gnpa", "nnpa", "nim", "deposit_growth", "pb", "car", "promoter"],
     "pharma": NONBANK_CORE + ["ev_ebitda"],
     "auto": NONBANK_CORE,
@@ -60,15 +71,41 @@ SECTOR_MODELS = {
     "conglomerate": NONBANK_CORE,
     "oil": NONBANK_CORE,
     "hospital": NONBANK_CORE + ["ev_ebitda"],
-    "capgoods": NONBANK_CORE + ["order_book_cr"],
+    "capgoods": NONBANK_CORE + ORDERBOOK,
     "power": NONBANK_CORE,
     "metals": NONBANK_CORE,
+    # ---- expanded universe (Option A Layer 2) ----
+    "nbfc": ["roe", "gnpa", "nnpa", "nim", "car", "aum_cr", "pe", "pb", "promoter"],   # leverage is the business: no D/E gate
+    "insurance": ["roe", "solvency_ratio", "vnb_margin", "combined_ratio", "pe", "pb", "promoter"],
+    "capital_markets": ["roe", "roce", "rev_cagr", "profit_cagr", "pe", "pb", "promoter"],  # asset-light: no D/E gate
+    "fmcg": NONBANK_CORE + ["ev_ebitda"],
+    "telecom": NONBANK_CORE + ["ev_ebitda", "arpu"],
+    "auto_ancillary": NONBANK_CORE,
+    "retail": NONBANK_CORE + ["ev_ebitda", "sssg"],
+    "qsr_hotels": NONBANK_CORE + ["ev_ebitda", "sssg"],
+    "electricals": NONBANK_CORE + ORDERBOOK,
+    "defence": NONBANK_CORE + ORDERBOOK,
+    "infra": NONBANK_CORE + ORDERBOOK,
+    "chemicals": NONBANK_CORE + ["ev_ebitda"],
+    "building_materials": NONBANK_CORE,
+    "cement": NONBANK_CORE + ["ev_ebitda"],
+    "realty": NONBANK_CORE,
+    "newage": ["rev_cagr", "profit_cagr", "pe", "pb", "promoter"],   # often pre-profit: ROE/ROCE/D-E not yet meaningful
 }
-# Sector model used for the metric-coverage report (any manual type).
+# Sector-specific caveats surfaced in the coverage report.
 SECTOR_NOTE = {
     "capgoods": "Order book applies (execution visibility); not yet supplied in source.",
     "power": "Capacity/utilisation/tariff metrics are not in the source; generic metrics only.",
     "bank": "Non-bank gates do NOT apply to banks (no D/E, no ROCE).",
+    "nbfc": "Lender: judged on ROE/asset-quality/CAR, NOT D/E (leverage is the business).",
+    "insurance": "Insurer: solvency, VNB margin & combined ratio matter; no D/E or EV/EBITDA logic.",
+    "capital_markets": "Asset-light platform: no D/E gate; revenue take-rate drives returns.",
+    "defence": "Order book vs sales is the key visibility metric (large, lumpy orders).",
+    "infra": "Order book / concession life / load factor drive value; capital-intensive.",
+    "realty": "Pre-sales, net debt & embedded margin matter; book-based ratios are noisy.",
+    "newage": "Often pre-profit: path-to-profitability & contribution margin, not P/E.",
+    "cement": "EBITDA per tonne & utilisation are the real drivers (not in source).",
+    "telecom": "ARPU & subscriber growth drive value; capital-intensive, high leverage normal.",
 }
 
 
@@ -104,11 +141,16 @@ def _test(key, value):
     return value >= thr if op == ">=" else value <= thr
 
 
-def analyse_stock(symbol, rec, as_of, today, source_label=None, period=None, sector_label=None):
-    """rec = fundamentals.json company record (or None). Returns a coverage record."""
+def analyse_stock(symbol, rec, as_of, today, source_label=None, period=None, sector_label=None,
+                  sector_hint=None):
+    """rec = fundamentals.json company record (or None). `sector_hint` is the
+    data/sectors.json classification, used to assign a sector model even when no
+    fundamentals record exists yet (so a stock is classified, not UNCLASSIFIED).
+    Returns a coverage record."""
     sector = (rec or {}).get("type") if rec else None
     src = source_label or "fundamentals.json (screener.in, manual)"
-    model = sector if sector in SECTOR_MODELS else "UNCLASSIFIED"
+    # record's own type wins; else fall back to the universe sector classification.
+    model = sector if sector in SECTOR_MODELS else (sector_hint if sector_hint in SECTOR_MODELS else "UNCLASSIFIED")
     applicable = SECTOR_MODELS.get(model, [])
     age = _age_days(as_of, today) if rec else None
     fresh = ("UNKNOWN" if age is None else ("FRESH" if age <= FRESH_DAYS else "STALE"))
@@ -177,7 +219,8 @@ def analyse_stock(symbol, rec, as_of, today, source_label=None, period=None, sec
 
     return {
         "symbol": symbol, "sector_model": model, "sector_source":
-            (sector_label or "manual classification in fundamentals.json") if sector else "none",
+            ((sector_label or "manual classification in fundamentals.json") if sector
+             else ("data/sectors.json classification" if model != "UNCLASSIFIED" else "none")),
         "as_of": as_of if rec else None, "period": period if rec else None,
         "source": src if rec else None,
         "freshness": fresh if rec else "NO_SOURCE",
@@ -191,18 +234,35 @@ def analyse_stock(symbol, rec, as_of, today, source_label=None, period=None, sec
     }
 
 
-def build(universe, fundamentals_doc, today=None, extra_doc=None):
+def _load_sectors():
+    """data/sectors.json {symbol: sector}. Absent -> {} (everything UNCLASSIFIED)."""
+    import json
+    import os
+    path = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "data", "sectors.json")
+    try:
+        with open(path, encoding="utf-8") as f:
+            return (json.load(f) or {}).get("sectors") or {}
+    except Exception:  # noqa: BLE001
+        return {}
+
+
+def build(universe, fundamentals_doc, today=None, extra_doc=None, sectors=None):
     """universe: list of (symbol, name). fundamentals_doc: parsed fundamentals.json
     (primary). extra_doc: parsed data/manual/fundamentals_extra.json (secondary,
-    used only for symbols NOT in the primary file). Per-row source is kept."""
+    used only for symbols NOT in the primary file). `sectors`: {symbol: sector}
+    classification (data/sectors.json) used to classify stocks with no record yet.
+    Per-row source and reliability tier are kept."""
     today = today or _dt.datetime.now(_dt.timezone.utc).date()
     as_of = (fundamentals_doc or {}).get("as_of")
     companies = (fundamentals_doc or {}).get("companies") or {}
     extra = (extra_doc or {}).get("companies") or {}
+    sectors = _load_sectors() if sectors is None else sectors
     records = {}
     for sym, name in universe:
+        hint = sectors.get(sym)
         if sym in companies:
-            r = analyse_stock(sym, companies[sym], as_of, today)
+            r = analyse_stock(sym, companies[sym], as_of, today, sector_hint=hint)
+            r["reliability"] = "RELIABLE"   # curated screener.in snapshot (not an official filing)
         elif sym in extra:
             rec = extra[sym]
             meta = rec.get("_source") or {}
@@ -210,11 +270,15 @@ def build(universe, fundamentals_doc, today=None, extra_doc=None):
                                            (" " + meta["source_url"]) if meta.get("source_url") else "")
             r = analyse_stock(sym, rec, meta.get("retrieved_on"), today, source_label=label,
                               period=meta.get("period"),
-                              sector_label="manual sector classification (manual row)")
+                              sector_label="manual sector classification (manual row)",
+                              sector_hint=hint)
+            r["reliability"] = meta.get("reliability") or "RELIABLE"
+            r["source_url"] = meta.get("source_url")
             if rec.get("_cell_errors"):
                 r["cell_errors"] = rec["_cell_errors"]
         else:
-            r = analyse_stock(sym, None, None, today)
+            r = analyse_stock(sym, None, None, today, sector_hint=hint)
+            r["reliability"] = "UNAVAILABLE"
         r["name"] = name
         records[sym] = r
     return records
@@ -237,9 +301,16 @@ def summarise(records, universe_size):
                            "reported_pct_of_universe": round(100.0 * reported / n, 1) if n else 0.0}
     cats = {}
     sectors = {}
+    reliab = {}
     for r in records.values():
         cats[r["category"]] = cats.get(r["category"], 0) + 1
         sectors[r["sector_model"]] = sectors.get(r["sector_model"], 0) + 1
+        tier = r.get("reliability", "UNAVAILABLE")
+        reliab[tier] = reliab.get(tier, 0) + 1
+    classified = sum(1 for r in records.values() if r["sector_model"] != "UNCLASSIFIED")
     return {"universe_size": universe_size, "stocks_audited": n,
-            "with_fundamentals_on_file": sum(1 for r in records.values() if r["sector_source"] != "none"),
-            "categories": cats, "sector_models": sectors, "metric_coverage": per_metric}
+            "with_fundamentals_on_file": sum(1 for r in records.values() if r.get("reliability") not in (None, "UNAVAILABLE")),
+            "classified_by_sector": classified,
+            "unclassified": n - classified,
+            "categories": cats, "sector_models": sectors,
+            "reliability_tiers": reliab, "metric_coverage": per_metric}

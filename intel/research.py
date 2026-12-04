@@ -65,6 +65,37 @@ def _supp_record(symbol):
     return rec if (rec and rec.get("ok")) else None
 
 
+# Option A · Layer 2: VERIFIED / official intake (data/manual/fundamentals_extra.json).
+# These records carry a reliability tier. VERIFIED_FILING and RELIABLE records are
+# real evidence and CAN make a stock RESEARCHED (judged by the same 8-point); a
+# SUPPLEMENTARY intake row is treated as context only (never researched). This
+# path feeds the RESEARCH layer only — it never touches quality.py / recommendations.
+_EXTRA = None
+_RESEARCHABLE_TIERS = ("VERIFIED_FILING", "RELIABLE")
+
+
+def _load_extra():
+    global _EXTRA
+    if _EXTRA is None:
+        import os
+        path = os.path.join(ROOT, "data", "manual", "fundamentals_extra.json")
+        try:
+            with open(path, encoding="utf-8") as f:
+                _EXTRA = (json.load(f) or {}).get("companies") or {}
+        except Exception:  # noqa: BLE001
+            _EXTRA = {}
+    return _EXTRA
+
+
+def _extra_record(symbol):
+    """Return (fund_dict, reliability) for an intake record, or (None, None)."""
+    rec = _load_extra().get(symbol.upper())
+    if not rec:
+        return None, None
+    tier = (rec.get("_source") or {}).get("reliability") or "RELIABLE"
+    return rec, tier
+
+
 def is_researched(ep, qs_available):
     ap = ep.get("applicable") or 0
     we = ep.get("with_evidence") or 0
@@ -74,6 +105,18 @@ def is_researched(ep, qs_available):
 # ── helpers ───────────────────────────────────────────────────────────────────
 def _has(f, *keys):
     return all(f.get(k) is not None for k in keys)
+
+
+def _pledge(f):
+    """Promoter pledge %, tolerant of both key spellings (curated `pledge_pct`
+    vs intake `pledge`)."""
+    v = f.get("pledge_pct")
+    return v if v is not None else f.get("pledge")
+
+
+# Sectors where a <50% promoter holding is normal (widely held / institution-owned),
+# so it is NOT flagged as a governance concern.
+_WIDELY_HELD = {"bank", "nbfc", "insurance", "capital_markets"}
 
 
 def _metric(name, value, thresh=None, passed=None, unit="", available=True):
@@ -88,14 +131,17 @@ def _point(n, title, status, metrics, assessment, note=None, applicable=True):
 
 
 # Businesses where an order book vs sales read is meaningful (point 6).
-_ORDERBOOK_TYPES = {"capgoods", "infra", "construction", "defence", "engineering", "epc"}
+_ORDERBOOK_TYPES = {"capgoods", "infra", "construction", "defence", "engineering", "epc", "electricals"}
+# Lenders are judged on bank-style metrics (ROE / asset quality / NIM), NOT on
+# D/E or ROCE (leverage is their business). NBFCs share the bank branch here.
+_BANK_LIKE = {"bank", "nbfc"}
 
 
 def eight_point(symbol, fund, qscore=None):
     """Evaluate the 8-point checklist from curated fundamentals ONLY.
     `fund` is the companies[symbol] dict (or None). Missing => unavailable."""
     f = fund or {}
-    is_bank = f.get("type") == "bank"
+    is_bank = f.get("type") in _BANK_LIKE
     pts = []
 
     # 1 — Business model & competitive position (qualitative; curated text)
@@ -201,11 +247,12 @@ def eight_point(symbol, fund, qscore=None):
                       f.get("flag") if f.get("flag") else None))
 
     # 8 — Promoter ownership, pledging & governance
-    pledge = f.get("pledge_pct")
+    pledge = _pledge(f)
     gov = f.get("governance")
     prom = f.get("promoter")
-    m8 = [_metric("Promoter holding", prom, (">=0 (bank)" if is_bank else ">=50"),
-                  (True if is_bank else (prom or 0) >= 50), "%", prom is not None),
+    widely_held = f.get("type") in _WIDELY_HELD
+    m8 = [_metric("Promoter holding", prom, (">=0 (widely held)" if widely_held else ">=50"),
+                  (True if widely_held else (prom or 0) >= 50), "%", prom is not None),
           _metric("Promoter pledge", pledge, "~0", (pledge is not None and pledge <= 1), "%", pledge is not None),
           _metric("Governance review", gov, "clean", None, "", bool(gov))]
     gov_from_flag = _governance_from_flag(f.get("flag"))
@@ -242,9 +289,9 @@ def governance_warnings(symbol, fund):
     if g:
         w.append(g)
     prom = f.get("promoter")
-    if prom is not None and f.get("type") != "bank" and prom < 50:
+    if prom is not None and f.get("type") not in _WIDELY_HELD and prom < 50:
         w.append("Promoter holding %.1f%% is below 50%% (less skin in the game)." % prom)
-    pl = f.get("pledge_pct")
+    pl = _pledge(f)
     if pl is not None and pl > 1:
         w.append("Promoter pledge %.1f%% of holding." % pl)
     if f.get("governance"):
@@ -272,8 +319,27 @@ def build_report(symbol, technical=None, valuation=None, outlook=None, news=None
     data = quality._load()
     fund = (data.get("companies") or {}).get(symU)
     qs = quality.score(symU)
-    fresh = _freshness(data.get("as_of"))
-    src = data.get("source")
+    # reliability of the fundamentals driving this report
+    if fund:
+        src = data.get("source")
+        fund_as_of = data.get("as_of")
+        reliability = "RELIABLE"   # curated screener.in snapshot (not an official filing)
+        source_url = None
+    else:   # fall back to an official/reliable intake record (Layer 2)
+        erec, etier = _extra_record(symU)
+        if erec and etier in _RESEARCHABLE_TIERS:
+            fund = erec
+            meta = erec.get("_source") or {}
+            src = meta.get("source_name") or meta.get("source_url") or "official/intake filing"
+            fund_as_of = meta.get("retrieved_on")
+            reliability = etier
+            source_url = meta.get("source_url")
+        else:
+            src = data.get("source")
+            fund_as_of = data.get("as_of")
+            reliability = "UNAVAILABLE"
+            source_url = None
+    fresh = _freshness(fund_as_of)
     ep = eight_point(symU, fund, qs)
     gov_warn = governance_warnings(symU, fund)
     supp = _supp_record(symU)
@@ -320,7 +386,9 @@ def build_report(symbol, technical=None, valuation=None, outlook=None, news=None
     # ---- three-way transparency split ----
     fundamental_quality = qs.get("quality") if qs.get("available") else "NO_DATA"
     completeness_pct = round(100 * ep["with_evidence"] / ep["applicable"]) if ep["applicable"] else 0
-    researched = is_researched(ep, qs.get("available"))
+    # "researched" requires real fundamental evidence — from the curated file OR an
+    # official/reliable intake record (both set `fund`). Supplementary never counts.
+    researched = is_researched(ep, bool(fund))
     if not researched:
         classification = "CHART-ONLY" if tech_signal in ("BUY", "STRONG BUY", "HOLD") else "INSUFFICIENT RESEARCH"
         class_reason = ("Only %d/%d fundamental points carry evidence (need >= %d%% of applicable points) — "
@@ -350,17 +418,20 @@ def build_report(symbol, technical=None, valuation=None, outlook=None, news=None
         "symbol": symU, "name": name, "research_version": RESEARCH_VERSION,
         "generated_at": _dt.datetime.now(_dt.timezone.utc).replace(microsecond=0).isoformat(),
         "sources": {"fundamentals": src, "as_of": fresh["as_of"], "age_days": fresh["age_days"],
-                    "stale": fresh["stale"],
-                    "note": "Curated from company filings/screener (manual, periodic) — NOT independently re-verified and NOT live."},
+                    "stale": fresh["stale"], "reliability": reliability, "source_url": source_url,
+                    "note": ("Official filing (VERIFIED) — linked source." if reliability == "VERIFIED_FILING"
+                             else "Curated / reliable third-party (manual, periodic) — NOT an official filing, NOT live."
+                             if reliability == "RELIABLE"
+                             else "No curated fundamentals on file for this stock.")},
         "sections": {
             "business_overview": _section_business(fund, ep),
             "financial_health": _section_financials(ep),
             "management_governance": {"promoter": (fund or {}).get("promoter"),
-                                      "pledge_pct": (fund or {}).get("pledge_pct"),
+                                      "pledge_pct": _pledge(fund or {}),
                                       "governance": (fund or {}).get("governance"),
-                                      "warnings": gov_warn,
+                                      "warnings": gov_warn, "reliability": reliability,
                                       "available": bool((fund or {}).get("promoter") is not None or gov_warn),
-                                      "missing": [] if (fund or {}).get("pledge_pct") is not None else ["promoter pledge %", "board/auditor governance review"]},
+                                      "missing": [] if _pledge(fund or {}) is not None else ["promoter pledge %", "board/auditor governance review"]},
             "valuation": val_block,
             "industry_peers": peers or {"available": False, "note": "Peer comparison not supplied — needs a peer set per sector."},
             "recent_developments": news or {"available": False, "note": "Recent filings/news not supplied to this report."},
@@ -436,10 +507,15 @@ def coverage_tracker(universe=None):
     supp = _load_supplementary()
     supp_stocks = supp.get("stocks") or {}
     complete = partial = missing = stale = gov = 0
-    supp_available = supp_only = truly_no_data = 0
+    supp_available = supp_only = truly_no_data = verified_intake = 0
     rows = []
     for sym in universe:
         fund = companies.get(sym)
+        source_tier = "curated" if fund else None
+        if not fund:   # fall back to a researchable official/reliable intake record
+            erec, etier = _extra_record(sym)
+            if erec and etier in _RESEARCHABLE_TIERS:
+                fund, source_tier = erec, etier
         sr = supp_stocks.get(sym.upper())
         supp_n = sr.get("metrics_present", 0) if (sr and sr.get("ok")) else 0
         if supp_n:
@@ -451,14 +527,13 @@ def coverage_tracker(universe=None):
             else:
                 truly_no_data += 1
             rows.append({"symbol": sym, "status": "missing", "points": 0, "governance": False,
-                         "supplementary_metrics": supp_n,
-                         "supplementary": bool(supp_n)})
+                         "supplementary_metrics": supp_n, "supplementary": bool(supp_n)})
             continue
         ep = eight_point(sym, fund)
         gw = governance_warnings(sym, fund)
         if gw:
             gov += 1
-        if fresh["stale"]:
+        if source_tier == "curated" and fresh["stale"]:
             stale += 1
         if is_researched(ep, True):
             complete += 1
@@ -466,8 +541,11 @@ def coverage_tracker(universe=None):
         else:
             partial += 1
             status = "partial"
+        if source_tier in _RESEARCHABLE_TIERS:
+            verified_intake += 1
         rows.append({"symbol": sym, "status": status, "points": ep["with_evidence"],
                      "applicable": ep["applicable"], "governance": bool(gw),
+                     "source": source_tier,
                      "supplementary_metrics": supp_n, "supplementary": bool(supp_n)})
     scanned = len(universe) - truly_no_data
     sc = supp.get("counts") or {}
@@ -479,6 +557,8 @@ def coverage_tracker(universe=None):
                        "stale": stale if fresh["stale"] else 0, "governance_warnings": gov,
                        # supplementary overlay (Layer 1) — never counts as researched
                        "supplementary": supp_only, "supplementary_total": supp_available,
+                       # researched via official/reliable intake (Layer 2), subset of `complete`
+                       "verified_intake": verified_intake,
                        "scanned": scanned, "no_data": truly_no_data},
             "coverage_pct": round(100.0 * scanned / len(universe)) if universe else 0,
             "supplementary": {

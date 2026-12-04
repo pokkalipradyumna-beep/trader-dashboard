@@ -108,10 +108,11 @@ function renderCoverageTracker(cov) {
   const c = cov.counts || {}, U = cov.universe_size || 0;
   const tile = (label, val, sub, cls) => `<div class="rsch-tile ${cls || ''}"><div class="rt-val">${val}</div><div class="rt-lbl">${label}</div>${sub ? `<div class="rt-sub">${sub}</div>` : ''}</div>`;
   const researched = c.complete || 0;
+  const vi = c.verified_intake || 0;
   const suppOnly = c.supplementary || 0, scanned = c.scanned != null ? c.scanned : (U - (c.no_data || 0));
   const tiles =
     tile("Scanned", scanned, (cov.coverage_pct != null ? cov.coverage_pct : _pct(scanned, U)) + "% of universe", "info") +
-    tile("Researched", researched, _pct(researched, U) + "% verified", "ok") +
+    tile("Researched", researched, (vi ? vi + " via official filing" : _pct(researched, U) + "% verified"), "ok") +
     tile("Supplementary", suppOnly, "unverified (Yahoo)", "warn") +
     tile("No data", c.no_data != null ? c.no_data : (c.missing || 0), _pct(c.no_data != null ? c.no_data : c.missing, U) + "% of universe", "muted") +
     tile("Stale data", c.stale || 0, "", "warn") +
@@ -145,6 +146,7 @@ async function loadResearchStock(sym) {
   } catch (e) { box.innerHTML = '<div class="statebox">Could not load the research report.</div>'; }
 }
 function _classBadge(c) { const m = { "RESEARCHED": "ok", "CHART-ONLY": "warn", "INSUFFICIENT RESEARCH": "muted" }; return `<span class="rsch-class ${m[c] || 'muted'}">${esc(c)}</span>`; }
+function _relBadge(r) { const m = { "VERIFIED_FILING": "ok", "RELIABLE": "info", "SUPPLEMENTARY": "warn", "UNAVAILABLE": "muted" }; const lbl = { "VERIFIED_FILING": "VERIFIED", "RELIABLE": "RELIABLE", "SUPPLEMENTARY": "UNVERIFIED", "UNAVAILABLE": "NO DATA" }; return `<span class="rsch-pill ${m[r] || 'muted'}">${esc(lbl[r] || r)}</span>`; }
 function _fundBadge(q) { const m = { PASS: "ok", NEAR: "warn", FAIL: "danger", NO_DATA: "muted" }; return `<span class="rsch-pill ${m[q] || 'muted'}">${esc(q)}</span>`; }
 function _techBadge(t) { const cls = /BUY/.test(t) ? "ok" : t === "HOLD" ? "info" : t === "SELL" ? "danger" : "muted"; return `<span class="rsch-pill ${cls}">${esc(t)}</span>`; }
 function _ptIcon(st) { return { verified: "✓", partial: "~", unavailable: "—", not_applicable: "N/A" }[st] || "—"; }
@@ -172,7 +174,7 @@ function renderResearchReport(d) {
   <div class="rsch-rpt">
     <div class="rsch-rpt-head">
       <div><h2>${esc(d.name)} <span class="rsch-dim">${esc(d.symbol.replace('.NS', ''))}</span></h2>
-        <div class="rsch-src">Source: ${esc(src.fundamentals || '—')} · as of ${esc(src.as_of || '—')}${src.age_days != null ? ` (${src.age_days}d)` : ''}${src.stale ? ' · <span class="rt-stale">STALE</span>' : ''}</div></div>
+        <div class="rsch-src">Source: ${esc(src.fundamentals || '—')} · as of ${esc(src.as_of || '—')}${src.age_days != null ? ` (${src.age_days}d)` : ''}${src.stale ? ' · <span class="rt-stale">STALE</span>' : ''}${src.reliability ? ` · ${_relBadge(src.reliability)}` : ''}${src.source_url ? ` · <a href="${esc(src.source_url)}" target="_blank" rel="noopener noreferrer">filing ↗</a>` : ''}</div></div>
       ${_classBadge(fa.classification)}
     </div>
     <div class="rsch-3way">

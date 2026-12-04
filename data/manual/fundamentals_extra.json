@@ -1,10 +1,15 @@
 {
- "generated_at": "2026-11-28T13:44:42+00:00",
+ "generated_at": "2026-12-04T13:56:37+00:00",
  "source_file": "data\\manual\\fundamentals_template.csv",
  "rows_read": 177,
  "accepted": 0,
  "not_filled": 177,
  "rejected": [],
  "companies": {},
- "note": "Manual rows. Each value's source, period and retrieval date are per row. Not independently verified."
+ "reliability_tiers": [
+  "VERIFIED_FILING",
+  "RELIABLE",
+  "SUPPLEMENTARY"
+ ],
+ "note": "Manual/official rows. Each value carries source, period, retrieval date and a reliability tier (VERIFIED_FILING / RELIABLE / SUPPLEMENTARY). A VERIFIED_FILING row must link the official filing. Tiers are never auto-upgraded; blanks stay missing."
 }
